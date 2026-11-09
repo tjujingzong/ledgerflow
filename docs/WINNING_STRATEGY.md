@@ -16,4 +16,4 @@
 2. 为什么不会重复保存或误覆盖？原值与规则指纹变化时预览失效，事务和幂等凭据保证重试可核对。
 3. 为什么新会话可继续又不会擅自保存？任务检查点与长期偏好分开，恢复只展示待办和预览，确认必须来自当前用户操作。
 
-证据入口：`docs/competition2-final-audit.md`、`tests/artifacts/competition2-live-final.json`、`deliverables/LedgerFlow-demo.webm`。
+证据入口：`docs/REQUIREMENTS.md`、`docs/EXPERIMENTS.md`、`tests/artifacts/competition2-live-final.json`、`deliverables/LedgerFlow-demo.mp4`。

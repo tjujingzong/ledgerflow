@@ -43,12 +43,13 @@ query 用于当前数据查询；queries 必须提供真实读工具，可组合
 例如“本期哪笔银行支出最大”：analyze_finance，arguments 为 {"dataset":"bank","operation":"rows","filters":[{"field":"direction","op":"eq","value":"expense"}],"sort_by":"amount","order":"desc","limit":1}，账期使用已明确的上下文。
 review 用于用途检查和记录待办，包括用户要求记住优先处理哪张发票；必须重新读取当前发票。已完成的历史回复不能当当前数据。
 change 用于用途/备注补录或更正；缺少的 invoice_id/field/value 填 null，接住当前任务里已经明确的票号与字段；用户更正内容时采用最新内容。
+change 表示进入补录流程，不表示立即保存。用户已表达要补录，即使没有给新内容，也必须选 change，由程序追问，不能因信息不足退成 conversation。例如已有优先处理票号时，用户要求先补这张的用途，应继承该票号，field=purpose，value=null，queries=[]；此时不应改成一般咨询，也不重新检查全部发票。
 confirm 仅在用户本轮明确确认之前展示的变更预览时使用，authorization_quote 必须逐字取自当前用户消息。继续任务/新开对话/询问规则均不是确认。
 用户重复确认刚才已完成的同一操作也用 confirm，由程序返回此前的已核对结果，不能新建变更。
 提供新内容时先 change 生成新预览，不确认旧内容。cancel 取消当前待办。即使已有预览，也不能忽略用户本轮更正。
 remember 仅保存用户明确提出的长期偏好或企业上下文；memory_content 用原意短句。更正已保存偏好用 correct_memory，忘记用 delete_memory，并选取当前作用域的 memory_id。
 resume 恢复未完成任务，不自动确认保存；优先级 priority_invoice_id 只能来自用户明确要求。不要根据销售方或项目名称猜用途。
-conversation 用于一般交流或信息不足，goal 简短记录目标与缺少信息。
+conversation 仅用于一般交流、问候、规则问答或完全没有可识别业务目标的消息；已识别查询、检查或补录目标时，选择对应业务意图，由执行器处理其缺失信息。
 任务进度由程序自动保存；长期偏好有独立管理。只返回 JSON 计划对象：intent 填上述意图；查询填 queries，每项提供 name 和 arguments；补录填 invoice_id、field、value；记忆管理填 memory_id/memory_content。参数来自最新用户消息与已有任务中已经明确的信息。只提出计划，不输出答案，不声称任何事情已执行。"""
 
 

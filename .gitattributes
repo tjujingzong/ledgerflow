@@ -8,6 +8,7 @@
 *.ico binary
 *.xlsx binary
 *.docx binary
+*.pdf binary
 *.webm binary
 *.mp4 binary
 *.mp3 binary

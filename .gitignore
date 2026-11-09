@@ -51,6 +51,11 @@ logs/
 /deliverables/*.zip
 /deliverables/submission-manifest.json
 /deliverables/package-verification.json
+/deliverables/final/
+/deliverables/final-integrity.json
+!tests/artifacts/context-benchmark.json
+!tests/artifacts/submission-clean-verification.json
+!tests/artifacts/provider-failure-example.json
 /artifacts-ledgerflow-*.png
 *.tmp
 *.bak

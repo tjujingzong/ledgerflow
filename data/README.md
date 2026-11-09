@@ -1,9 +1,5 @@
 # 运行数据目录
 
-程序运行时生成的 SQLite 数据库统一放在 `data/runtime/`：
+全部启动入口使用 `data/runtime/app.db` 保存当前发票、规则、对话、任务和记忆；`DB_PATH` 可指定独立账套。首次启动从 `assets/` 导入，之后保留已经保存的修改，不以原始 Excel 覆盖。
 
-- `app.db`：命令行应用数据
-- `streamlit.db`：Web 界面数据
-- `demo_agent.db`：Agent 演示数据
-
-该目录已加入 `.gitignore`，可通过删除目录安全重建。
+数据库不进入 Git 和参赛包。需要重置演示时，先停止服务并备份完整 `data/runtime/`（包括存在的 WAL/SHM 文件），再设置一个新的 `DB_PATH`。不要直接删除日常账套。临时验收数据库由测试脚本自行创建并清理。

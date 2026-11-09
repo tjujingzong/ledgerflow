@@ -2,6 +2,8 @@
 
 财税 Agent Harness 工作台。围绕一个真实任务完成查询、追问、补充、更正、预览、确认保存和回读核验，任务跨对话和服务重启保留。
 
+参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二。评审请从 `00_评审入口.md` 开始；三页作品说明见 `docs/作品说明与设计说明.pdf`，完整启动验收见 `docs/STARTUP.md`，官网基础要求及加分项对照见 `docs/REQUIREMENTS.md`。最终上传文件由打包脚本生成于 `deliverables/final/`，分别为 `赛题二ai冲冲冲.mp4` 和 `赛题二ai冲冲冲.zip`。
+
 ## 启动
 
 Python 3.10+，Windows PowerShell：
@@ -13,6 +15,8 @@ Copy-Item .env.example .env
 # 编辑 .env，填写 API Key、兼容接口地址与模型名称
 .venv\Scripts\python.exe server.py
 ```
+
+最终验证版本另固定于 `requirements-lock.txt`，可替代上述 `requirements.txt` 使用；包含依赖的传递版本，全新解压安装验证以该文件为准。
 
 打开 http://127.0.0.1:5002/ 。已有虚拟环境可直接运行 `start_web.bat`。Linux/macOS 使用 `.venv/bin/python`。`main.py`、`app.py`、`demo_agent.py` 是同一主应用的兼容启动入口。
 
@@ -29,7 +33,7 @@ Copy-Item .env.example .env
 5. 台账可以修改用途、备注；记忆页可查看、更正、删除偏好和企业上下文。规则页可新增导入、修改版本、启用/停用。
 6. 执行轨迹展开每个阶段、工具参数与完整结果，以及逐次模型请求中的提示、规则、记忆和输入预算。
 
-演示视频：`deliverables/LedgerFlow-demo.mp4`，1080p，约 4 分 14 秒。包含中文合成旁白、烧录字幕、可切换的中文字幕轨和章节导航，独立字幕见 `deliverables/LedgerFlow-demo.srt`。视频重新调用真实 API 在临时账套执行，剪去模型等待并延长关键结果的阅读时间；不会修改日常演示账套。原始无旁白 WebM 保留供比对。
+演示视频：`deliverables/LedgerFlow-demo.mp4`，1080p，约 4 分 14 秒。包含中文合成旁白、烧录字幕、可切换的中文字幕轨和章节导航，独立字幕见 `deliverables/LedgerFlow-demo.srt`。视频重新调用真实 API 在临时账套执行，剪去模型等待并延长关键结果的阅读时间；不会修改日常演示账套。开发工作区保留历史无旁白 WebM，最终提交包只提供新版 MP4。
 
 ## 任务与技术边界
 
