@@ -1,0 +1,3 @@
+-r requirements-ui.txt
+edge-tts>=7.2,<8
+Pillow>=11,<14

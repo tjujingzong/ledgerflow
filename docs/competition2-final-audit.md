@@ -32,7 +32,8 @@
 - `tests/artifacts/competition2-live-final.json`：16 轮真实 API 完整链路，含请求、回复、数据库断言、任务进度和逐次模型输入。
 - `tests/artifacts/competition2-browser-final.json`：真实浏览器链路、移动端无横向溢出、页面操作与 JavaScript 错误检查。
 - `tests/artifacts/clean-install-report.json`：全新虚拟环境按运行依赖安装，页面/API 启动并调用真实模型成功。
-- `deliverables/LedgerFlow-demo.webm`：5 分钟以内的实际操作录屏，覆盖追问、更正、跨会话恢复、保存回读和证据查看。
+- `deliverables/LedgerFlow-demo.mp4`：5 分钟以内的中文旁白演示，含烧录字幕与章节，覆盖追问、更正、跨会话恢复、保存回读和证据查看。
+- `deliverables/video-verification.json`：新版视频的真实 API 录制断言、格式、音量、完整解码与文件校验值。
 
 脚本均可复现，命令见 README。最终压缩包由白名单脚本构建，包含源代码、依赖、说明、关键记录和录屏；排除密钥、日常账套、虚拟环境与历史调试产物，并扫描当前密钥字面值。
 

@@ -29,7 +29,7 @@ Copy-Item .env.example .env
 5. 台账可以修改用途、备注；记忆页可查看、更正、删除偏好和企业上下文。规则页可新增导入、修改版本、启用/停用。
 6. 执行轨迹展开每个阶段、工具参数与完整结果，以及逐次模型请求中的提示、规则、记忆和输入预算。
 
-演示录屏：`deliverables/LedgerFlow-demo.webm`。它通过真实 API 在临时账套执行，含步骤字幕；不会修改日常演示账套。复现录屏：见下方浏览器验收命令。
+演示视频：`deliverables/LedgerFlow-demo.mp4`，1080p，约 4 分 14 秒。包含中文合成旁白、烧录字幕、可切换的中文字幕轨和章节导航，独立字幕见 `deliverables/LedgerFlow-demo.srt`。视频重新调用真实 API 在临时账套执行，剪去模型等待并延长关键结果的阅读时间；不会修改日常演示账套。原始无旁白 WebM 保留供比对。
 
 ## 任务与技术边界
 
@@ -56,9 +56,14 @@ Copy-Item .env.example .env
 .venv\Scripts\python.exe -m pip install -r requirements-ui.txt
 .venv\Scripts\python.exe -m playwright install chromium
 .venv\Scripts\python.exe tests/competition2_browser_demo.py
+# 重新制作中文解说 MP4（还需系统安装 FFmpeg / FFprobe）
+.venv\Scripts\python.exe -m pip install -r requirements-video.txt
+.venv\Scripts\python.exe scripts/produce_demo.py all
 ```
 
 API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出凭据。测试中期的失败报告不作为最终验收。最终对照表见 `docs/competition2-final-audit.md`；设计取舍见 `docs/DESIGN.md`。
+
+视频制作细节、解说稿与分阶段复现命令见 `deliverables/DEMO.md`。普通启动不需要视频制作依赖。
 
 ## 代码位置
 

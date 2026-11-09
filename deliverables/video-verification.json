@@ -1,0 +1,38 @@
+{
+  "passed": true,
+  "file": "LedgerFlow-demo.mp4",
+  "seconds": 253.874,
+  "bytes": 11689462,
+  "sha256": "25640d66094f579a5f5d1193a6116b551be1c4efb1edd0905d35abd35ed7b7d4",
+  "resolution": "1920x1080",
+  "fps": 25,
+  "videoCodec": "h264",
+  "audioCodec": "aac",
+  "narration": "zh-CN-YunxiNeural (synthetic)",
+  "subtitles": "burned-in + Chinese selectable track + SRT",
+  "chapters": 11,
+  "meanVolumeDb": -20.3,
+  "peakVolumeDb": -1.5,
+  "fullDecode": "passed",
+  "credentialScan": "passed",
+  "browserPlayback": {
+    "passed": true,
+    "chapterSeeks": 11,
+    "decodedAudioRms": 0.2356,
+    "javascriptErrors": []
+  },
+  "realModel": true,
+  "isolatedDatabase": true,
+  "realApiTurns": 8,
+  "businessAssertions": {
+    "maximum": "T008 / 2680.50",
+    "previewDoesNotWrite": true,
+    "resumeRequiresConfirmation": true,
+    "savedReadBack": true,
+    "ruleVersionAndToggle": true,
+    "memoryCorrection": true,
+    "fullEvidenceVisible": true,
+    "toolParametersAndSourceRowVisible": true
+  },
+  "javascriptErrors": []
+}
