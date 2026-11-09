@@ -1,0 +1,4 @@
+# 开发与验收测试依赖
+-r requirements.txt
+
+pytest>=8.0.0,<9.0.0

@@ -1,0 +1,73 @@
+# Python 本地虚拟环境
+.venv/
+.venv-*/
+venv/
+env/
+
+# Python 缓存与构建产物
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# 测试与工具缓存
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# 运行数据（均由程序按需重建）
+data/*
+!data/README.md
+tests/artifacts/*
+!tests/artifacts/README.md
+# 保留最终验收证据；历史调试记录、临时账套与录屏缓存不提交
+!tests/artifacts/regression-final.txt
+!tests/artifacts/competition2-live-final.json
+!tests/artifacts/competition2-browser-final.json
+!tests/artifacts/clean-install-report.json
+!tests/artifacts/browser-chat-report.json
+!tests/artifacts/unslop-ui-report.json
+!tests/artifacts/final-task-preview-desktop.png
+!tests/artifacts/final-task-preview-mobile.png
+!tests/artifacts/final-saved-ledger.png
+!tests/artifacts/final-model-input.png
+!tests/artifacts/final-memory-edit.png
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+logs/
+
+# 可重新生成的提交压缩包与本机临时截图
+/deliverables/*.zip
+/deliverables/submission-manifest.json
+/deliverables/package-verification.json
+/artifacts-ledgerflow-*.png
+*.tmp
+*.bak
+
+# 本地配置与密钥
+.env*
+!.env.example
+config.local.json
+config.json
+*.pem
+*.key
+
+# 编辑器与操作系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo

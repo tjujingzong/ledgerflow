@@ -1,0 +1,39 @@
+{
+  "C001-09": {
+    "total": 10,
+    "missing": 5,
+    "progress": "50",
+    "nextAction": "处理 5 项用途缺口"
+  },
+  "type": {
+    "font": "\"Segoe UI\", \"Microsoft YaHei UI\", \"Microsoft YaHei\", \"PingFang SC\", sans-serif",
+    "bodySize": "14px",
+    "navHeight": 36,
+    "smallText": []
+  },
+  "C001-07": {
+    "total": 0,
+    "missing": 0,
+    "progress": "0",
+    "nextAction": "本期暂无发票"
+  },
+  "C002-09": {
+    "total": 10,
+    "missing": 6,
+    "progress": "40",
+    "nextAction": "处理 3 项用途缺口"
+  },
+  "pageErrors": [],
+  "checks": [
+    "workspace and period data",
+    "rule scoping",
+    "table filtering",
+    "CSV export",
+    "rule editor",
+    "model settings",
+    "trace expansion",
+    "keyboard shortcuts",
+    "mobile navigation",
+    "no horizontal page overflow"
+  ]
+}

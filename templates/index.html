@@ -1,0 +1,98 @@
+{% macro icon(name) -%}<svg class="icon" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"></use></svg>{%- endmacro %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="theme-color" content="#f6f7f8">
+  <title>账脉 LedgerFlow · 财税工作台</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<a class="skip-link" href="#mainContent">跳至主内容</a>
+<div class="app-shell">
+  <aside class="sidebar" id="workspaceNav">
+    <div class="brand"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><div><strong>账脉</strong><small>LedgerFlow</small></div></div>
+    <div class="workspace-note">财税工作台<span>本地空间</span></div>
+    <nav class="sidebar-nav" aria-label="主导航">
+      <p class="nav-caption">业务</p>
+      <button class="nav-item active" data-tab="dashboard" aria-current="page" aria-keyshortcuts="Alt+1">{{ icon('dashboard') }}<span>账期总览</span><kbd>Alt 1</kbd></button>
+      <button class="nav-item" data-tab="chat" aria-keyshortcuts="Alt+2">{{ icon('chat') }}<span>任务对话</span><kbd>Alt 2</kbd></button>
+      <button class="nav-item" data-tab="invoicing" aria-keyshortcuts="Alt+3">{{ icon('invoice') }}<span>发票台账</span><kbd>Alt 3</kbd></button>
+      <button class="nav-item" data-tab="transactions" aria-keyshortcuts="Alt+4">{{ icon('bank') }}<span>银行流水</span><kbd>Alt 4</kbd></button>
+      <p class="nav-caption nav-caption-gap">治理</p>
+      <button class="nav-item" data-tab="rules">{{ icon('rules') }}<span>规则版本</span></button>
+      <button class="nav-item" data-tab="memories">{{ icon('memory') }}<span>记忆与上下文</span></button>
+      <button class="nav-item" data-tab="logs">{{ icon('trace') }}<span>执行轨迹</span></button>
+    </nav>
+    <div class="sidebar-footer"><div class="operator-card"><span class="avatar" id="operatorAvatar">一</span><div><strong id="operatorName">测试用户一</strong><small>当前操作者</small></div></div></div>
+  </aside>
+  <button class="nav-backdrop" id="navBackdrop" aria-label="关闭导航" tabindex="-1"></button>
+  <main class="main-content" id="mainContent">
+    <header class="topbar">
+      <div class="mobile-brand"><div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div><strong>账脉</strong></div>
+      <div class="topbar-context"><span>工作空间</span>{{ icon('chevron') }}<strong id="contextLabel">甲企业 · 2026 年 09 月</strong></div>
+      <div class="topbar-actions"><span class="sync-state" id="dataState" role="status">等待载入</span><button class="icon-button" id="refreshBtn" title="刷新当前页面" aria-label="刷新当前页面">{{ icon('refresh') }}</button><button class="icon-button" id="settingsBtn" title="模型连接设置" aria-label="模型连接设置">{{ icon('settings') }}</button><span class="user-chip" id="userChip" title="当前操作者">一</span></div>
+    </header>
+    <div class="context-strip">
+      <div class="context-fields"><label>企业<select id="companySelect"><option value="C001">甲企业</option><option value="C002">乙企业</option></select></label><label>账期<input type="month" id="monthPicker" value="2026-09" required></label><label>操作者<select id="userSelect"><option value="U001">测试用户一</option><option value="U002">测试用户二</option></select></label></div>
+      <div class="context-hint">{{ icon('shield') }}<span>结果附记录与规则依据</span></div>
+    </div>
+    <div class="content-area">
+      <div class="page active" id="page-dashboard">
+        <section class="page-intro"><div><h1>账期总览</h1><p>查看本期账况，处理发票用途缺口</p></div><button class="button button-dark" data-go="chat">发起查询 {{ icon('plus') }}</button></section>
+        <section class="hero-grid">
+          <div class="hero-card">
+            <div class="hero-card-top"><h2>发票用途填写进度</h2><span class="status-pill" id="heroStatus">正在读取</span></div>
+            <div class="hero-main"><div><div class="hero-number"><span id="heroProgress">—</span><small>/ <span id="heroTotal">—</span> 张</small></div><p class="hero-copy" id="heroCopy">正在读取当前账期</p></div><div class="review-period"><span>当前账期</span><strong id="heroPeriod">2026.09</strong></div></div>
+            <div class="completion-meter" id="purposeMeter" role="progressbar" aria-label="发票用途填写进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="purposeProgress"></span></div>
+            <div class="review-foot"><span>按用途是否填写计数，合规情况见下方核验结果</span><button class="text-button" data-go="invoicing">查看发票 {{ icon('right') }}</button></div>
+          </div>
+          <div class="brief-card"><span class="section-kicker">下一步</span><h3 id="nextActionTitle">读取核验结果</h3><p id="nextActionCopy">根据当前企业、账期与生效规则给出建议</p><button class="text-button" id="checkComplianceBtn">重新核验 {{ icon('refresh') }}</button><div class="brief-foot"><span id="nextActionRule">读取规则依据</span></div></div>
+        </section>
+        <section class="metric-grid">
+          <article class="metric-card"><div class="metric-head">发票总额</div><strong id="invoiceTotal">—</strong><small><b id="invoiceCount">—</b> 张发票 · 价税合计</small></article>
+          <article class="metric-card"><div class="metric-head">银行净流入</div><strong id="bankNet">—</strong><small>收入 <b id="bankIncome">—</b> · 支出 <b id="bankExpense">—</b></small></article>
+          <article class="metric-card metric-card-alert"><div class="metric-head">用途待补录</div><strong id="missingCount">—</strong><small>张发票 · <button class="inline-link" data-go="invoicing">去处理 {{ icon('arrow') }}</button></small></article>
+        </section>
+        <section class="split-section">
+          <div class="panel"><div class="panel-heading"><div><h2>发票台账</h2><span class="panel-meta">按开票日期排列 · 前 5 张</span></div><button class="text-button" data-go="invoicing">查看全部 {{ icon('right') }}</button></div><div id="invoiceList" class="ledger-list"></div></div>
+          <div class="panel"><div class="panel-heading"><div><h2>用途合规核验</h2><span class="panel-meta">按当前账期适用规则检查</span></div><span class="panel-meta" id="complianceMeta">正在读取</span></div><div id="complianceResult" class="compliance-result"><div class="empty-state">{{ icon('file-check') }}<p>正在读取本期核验结果</p></div></div></div>
+        </section>
+      </div>
+      <div class="page" id="page-chat">
+        <section class="page-intro"><div><h1>任务对话</h1><p>查询收支、分析明细，或检查发票用途</p></div><div class="task-context-badge">{{ icon('shield') }}<span id="chatContextLabel">使用当前企业与账期</span></div></section>
+        <div class="chat-layout">
+          <section class="chat-panel panel" aria-label="任务对话">
+            <div class="chat-header"><span>查询与分析</span><button class="text-button" id="clearChatBtn">新建对话 {{ icon('plus') }}</button></div>
+            <div id="chatMessages" class="chat-messages"><div class="chat-welcome"><div class="welcome-mark">{{ icon('chat') }}</div><h2>从一笔账开始查</h2><p>直接描述问题，回答会附上记录编号和数据来源</p><div class="suggestion-row"><button class="suggestion" data-prompt="本期哪笔银行支出最大">哪笔支出最大 {{ icon('arrow') }}</button><button class="suggestion" data-prompt="帮我检查本期的发票用途">检查发票用途 {{ icon('arrow') }}</button><button class="suggestion" data-prompt="按对方单位汇总本期银行支出，列出前三名">查看支出排行 {{ icon('arrow') }}</button></div></div></div>
+            <form id="chatForm" class="chat-composer"><label class="sr-only" for="chatInput">任务消息</label><input id="chatInput" autocomplete="off" maxlength="8000" placeholder="例如：9 月哪笔支出最大"><button class="send-button" id="sendChatBtn" type="submit"><span>发送</span>{{ icon('send') }}</button></form>
+          </section>
+          <aside class="task-rail"><div id="taskProgress" aria-live="polite"></div><div class="rail-card"><h3>本轮执行</h3><ol class="plan-list"><li><span>01</span><div><strong>理解问题</strong><small>识别账期与查询目标</small></div></li><li><span>02</span><div><strong>查询与计算</strong><small>读取记录，应用适用规则</small></div></li><li><span>03</span><div><strong>核对与回答</strong><small>整理结果，保留执行记录</small></div></li></ol><p class="rail-note" id="planHint">发送问题后显示执行进度</p></div><div class="rail-card rail-card-muted"><div class="rail-heading">{{ icon('shield') }}<h3>修改前先核对</h3></div><p>补录用途或备注时，先查看变更预览，再确认保存。每次修改都会回读核对。</p></div></aside>
+        </div>
+      </div>
+      <div class="page" id="page-invoicing">
+        <section class="page-intro"><div><h1>发票台账</h1><p>查看发票、补齐用途，保存后回读核对</p></div><div class="toolbar-actions"><label class="toggle"><input type="checkbox" id="onlyMissingPurpose" checked><span aria-hidden="true"></span>只看待补录</label><button class="button button-light" id="exportInvoiceBtn">{{ icon('download') }} 导出 CSV</button></div></section>
+        <div class="table-panel panel"><div class="table-summary"><span id="invoiceTableSummary">正在读取</span><span class="panel-meta">金额单位：元</span></div><div class="table-scroll" tabindex="0" role="region" aria-label="发票明细，可横向滚动"><table class="data-table" id="invoiceTable"><thead><tr><th>发票编号</th><th>开票日期</th><th>销售方</th><th>项目</th><th class="align-right">价税合计</th><th>用途</th><th>操作</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+      <div class="page" id="page-transactions">
+        <section class="page-intro"><div><h1>银行流水</h1><p>按原始记录查看收入、支出与交易对方</p></div><div class="toolbar-actions"><label class="sr-only" for="transactionFilter">交易方向</label><select id="transactionFilter" class="select-control"><option value="all">全部交易</option><option value="income">收入</option><option value="expense">支出</option></select><button class="button button-light" id="exportBankBtn">{{ icon('download') }} 导出 CSV</button></div></section>
+        <div class="table-panel panel"><div class="table-summary"><span id="transactionTableSummary">正在读取</span><span class="panel-meta">金额单位：元</span></div><div class="table-scroll" tabindex="0" role="region" aria-label="银行流水，可横向滚动"><table class="data-table" id="transactionTable"><thead><tr><th>流水编号</th><th>交易日期</th><th>方向</th><th>对方单位</th><th>备注</th><th class="align-right">金额</th></tr></thead><tbody></tbody></table></div></div>
+      </div>
+      <div class="page" id="page-rules">
+        <section class="page-intro"><div><h1>规则版本</h1><p>管理适用企业、生效日期与启用状态</p></div><button class="button button-dark" id="addRuleBtn">新增规则 {{ icon('plus') }}</button></section><div class="rules-grid" id="rulesGrid"></div>
+      </div>
+      <div class="page" id="page-memories">
+        <section class="page-intro"><div><h1>记忆与上下文</h1><p>查看当前任务、待跟进事项与企业习惯</p></div><button class="button button-dark" id="addMemoryBtn">新增记忆 {{ icon('plus') }}</button></section>
+        <div class="memory-layout"><div class="memory-summary panel"><h2>分别保存，按需使用</h2><div class="memory-layer"><span class="layer-dot"></span><div><strong>当前对话</strong><small>本会话的问题与回复</small></div><b>会话内</b></div><div class="memory-layer"><span class="layer-dot"></span><div><strong>任务进度</strong><small>待办、优先级与变更预览</small></div><b>跨会话</b></div><div class="memory-layer"><span class="layer-dot"></span><div><strong>长期偏好</strong><small>你明确提出的回复习惯</small></div><b>可更正</b></div><div class="memory-layer"><span class="layer-dot"></span><div><strong>企业上下文</strong><small>当前企业的业务说明</small></div><b>按企业</b></div></div><div class="memories-list" id="memoriesList"></div></div>
+      </div>
+      <div class="page" id="page-logs"><section class="page-intro"><div><h1>执行轨迹</h1><p>展开记录，查看阶段时间、工具参数、结果与规则依据</p></div></section><div class="logs-list" id="logsList"></div></div>
+    </div>
+  </main>
+</div>
+<dialog class="modal" id="addMemoryModal" aria-labelledby="memoryModalTitle"><form method="dialog" class="modal-content"><div class="modal-header"><h3 id="memoryModalTitle">新增记忆</h3><button type="button" class="close-btn" aria-label="关闭">{{ icon('close') }}</button></div><div class="modal-body"><label class="form-field">记忆类型<select id="memoryType"><option value="preference">长期偏好</option><option value="context">企业上下文</option></select></label><label class="form-field">记忆内容<textarea id="memoryContent" rows="4" placeholder="例如：每月 5 日前完成进项发票核验" required></textarea></label><label class="form-field">重要性 <output id="importanceValue">0.5</output><input type="range" id="memoryImportance" min="0" max="1" step="0.1" value="0.5"></label><label class="form-field">标签<input type="text" id="memoryTags" placeholder="用逗号分隔"></label></div><div class="modal-footer"><button class="button button-light" type="button" onclick="document.getElementById('addMemoryModal').close()">取消</button><button class="button button-dark" type="submit" id="saveMemoryBtn">保存记忆</button></div></form></dialog>
+<dialog class="modal rule-modal" id="ruleModal" aria-labelledby="ruleModalTitle"><form method="dialog" class="modal-content" id="ruleForm"><div class="modal-header"><h3 id="ruleModalTitle">新增规则</h3><button type="button" class="close-btn" id="closeRuleModal" aria-label="关闭">{{ icon('close') }}</button></div><div class="modal-body"><p class="settings-note">新版本会保留旧版本以便回溯；版本号不变时，保存将修订该版本的内容。</p><div class="rule-form-grid"><label class="form-field">规则编号<input id="ruleId" type="text" placeholder="R005" required></label><label class="form-field">版本<input id="ruleVersion" type="text" placeholder="1.0" required></label></div><label class="form-field">规则名称<input id="ruleName" type="text" placeholder="例如：费用报销规则" required></label><label class="form-field">生效日期<input id="ruleEffectiveDate" type="date" required></label><label class="form-field">适用企业<input id="ruleCompanies" type="text" placeholder="C001,C002" required><small>多个企业用逗号分隔</small></label><label class="form-field">规则正文<textarea id="ruleContent" rows="7" placeholder="填写判定条件、例外与要求" required></textarea></label></div><div class="modal-footer"><span class="settings-status" id="ruleStatus" role="status"></span><button class="button button-light" type="button" onclick="document.getElementById('ruleModal').close()">取消</button><button class="button button-dark" type="submit">保存规则</button></div></form></dialog>
+<dialog class="modal" id="settingsModal" aria-labelledby="settingsTitle"><form method="dialog" class="modal-content" id="settingsForm"><div class="modal-header"><h3 id="settingsTitle">模型连接设置</h3><button type="button" class="close-btn" id="closeSettingsBtn" aria-label="关闭">{{ icon('close') }}</button></div><div class="modal-body"><p class="settings-note">填写支持 OpenAI 兼容协议的模型接口。应用后生效，也可保存到本机供下次启动使用。</p><label class="form-field">API 地址<input id="settingsApiBase" type="url" placeholder="https://api.example.com/v1" autocomplete="url" required></label><label class="form-field">模型名称<input id="settingsModel" type="text" placeholder="填写模型名称" autocomplete="off" required></label><label class="form-field">API Key <small id="settingsKeyStatus">未配置</small><input id="settingsApiKey" type="password" placeholder="留空保留当前密钥" autocomplete="new-password"></label><label class="persist-check"><input id="settingsPersist" type="checkbox" checked><span>保存到本机，下次启动自动读取</span></label><p class="field-hint">本机配置保存于项目 .env 文件</p></div><div class="modal-footer"><span class="settings-status" id="settingsStatus" role="status"></span><button class="button button-light" type="button" id="testSettingsBtn">测试连接</button><button class="button button-dark" type="submit">应用设置</button></div></form></dialog>
+<div class="toast-container" id="toastContainer" aria-live="polite"></div>
+<script src="/static/vendor/marked.umd.js"></script><script src="/static/vendor/purify.min.js"></script><script src="/static/sse.js"></script><script src="/static/app.js"></script>
+</body>
+</html>
