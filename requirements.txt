@@ -1,13 +1,16 @@
-# 财税 Harness Agent - 运行依赖
+# LedgerFlow 统一依赖入口
 # Python 3.10+
-# 推荐通过项目内独立虚拟环境安装：python -m venv .venv
+# 该文件覆盖本地运行、回归测试和浏览器验收所需的 Python 包。
+# 浏览器内核仍需单独执行：python -m playwright install chromium
 
-# 核心依赖
-httpx>=0.27.0          # LLM API 调用（异步 HTTP）
-Flask>=3.0,<4.0        # 主工作台与 SSE API
-openpyxl>=3.1.0        # Excel 数据导入
-python-docx>=1.1.0     # Word 规则文档解析
-pypdf>=6.0,<7.0       # 文字型 PDF 解析与页码溯源
-pdfplumber>=0.11.10,<0.12  # PDF 网格表格定位
+# 应用运行依赖
+httpx>=0.27.0
+Flask>=3.0,<4.0
+openpyxl>=3.1.0
+python-docx>=1.1.0
+pypdf>=6.0,<7.0
+pdfplumber>=0.11.10,<0.12
 
-# SQLite、Decimal、任务检查点与输入预算均使用标准库。
+# 回归与浏览器验收
+pytest>=8.0.0,<9.0.0
+playwright>=1.50,<2

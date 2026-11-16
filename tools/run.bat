@@ -1,14 +1,14 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-cd /d "%~dp0"
+cd /d "%~dp0.."
 echo ==========================================
 echo   LedgerFlow - Local verification launcher
 echo ==========================================
 where python >nul 2>nul
 if errorlevel 1 goto no_python
 if not exist ".venv\Scripts\python.exe" python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 if errorlevel 1 goto failed
 .venv\Scripts\python.exe -m pytest -q
 if errorlevel 1 goto failed

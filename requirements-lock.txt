@@ -28,3 +28,13 @@ cffi==2.1.1
 pycparser==3.12
 typing_extensions==4.16.0
 Werkzeug==3.1.9
+
+# 验收依赖（与本次完整回归环境一致）
+pytest==8.4.2
+playwright==1.64.1
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+Pygments==2.21.0
+pyee==14.0.0
+greenlet==3.5.6

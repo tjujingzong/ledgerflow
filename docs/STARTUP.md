@@ -2,28 +2,29 @@
 
 个人参赛 · ai冲冲冲 · 赛题二：财税 Agent Harness 系统设计与实现
 
-本包包含可运行源码、原始赛题材料、复赛设计说明、验收记录和中文解说视频。评审建议先读根目录 `作品使用说明.md` 与 `自主创新说明.md`，再按下列步骤启动；不必重新制作视频或安装浏览器测试依赖。
+本包包含可运行源码、原始赛题材料、复赛设计说明、验收记录和中文解说视频。评审建议先读根目录 `作品使用说明.md` 与 `自主创新说明.md`，再按下列步骤启动；无需重新制作视频或下载自动化测试浏览器。
 
 ## 1 环境与安装
 
-要求 Python 3.10+，可连接模型 API。最终验收环境为 Windows、Python 3.13.5。前端为本地 HTML/CSS/JavaScript，无 Node 构建和 CDN 依赖。SQLite 随 Python 提供，不需另装数据库。普通运行不需 FFmpeg、Playwright 或 PDF 制作依赖。
+要求 Python 3.10+，可连接模型 API。最终验收环境为 Windows、Python 3.13.5。前端为本地 HTML/CSS/JavaScript，无 Node 构建和 CDN 依赖。SQLite 随 Python 提供，不需另装数据库。普通运行不需 FFmpeg 或自动化测试浏览器。
 
 在解压后的 `LedgerFlow` 目录打开 PowerShell：
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements-lock.txt
-Copy-Item .env.example .env
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-`requirements-lock.txt` 固定最终验证版本；其他 Python 版本可用 `requirements.txt` 安装兼容版本。首次安装需访问 PyPI；包内不附虚拟环境。不要覆盖已经配置好的 `.env`。
+`requirements.txt` 是统一安装入口，已合并应用、回归和浏览器验收的 Python 依赖，无需另装开发/UI 依赖文件。若要精确复现最终 Windows / Python 3.13.5 环境，将安装文件替换为 `requirements-lock.txt`。两者均不自动下载浏览器内核，普通体验无需下载。首次安装需访问 PyPI；包内不附虚拟环境。不要覆盖已经配置好的 `.env`。
 
 macOS/Linux 对应命令：
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env
+[ -f .env ] || cp .env.example .env
+# 编辑 .env 后启动
 .venv/bin/python server.py
 ```
 
@@ -49,7 +50,7 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 .venv\Scripts\python.exe server.py
 ```
 
-浏览器访问 `http://127.0.0.1:5002/`。准备好虚拟环境后可双击 `start_web.bat`。`run.bat` 是安装开发依赖和运行回归的检查脚本，不会自动启动网页。
+浏览器访问 `http://127.0.0.1:5002/`。准备好虚拟环境后可双击 `tools/start_web.bat`。`tools/run.bat` 是安装统一依赖和运行回归的检查脚本；Linux/macOS 对应 `bash tools/run.sh`。网页使用 `server.py` 启动。
 
 默认选择 U001、甲企业 C001、2026 年 9 月。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份是赛题模拟身份，未提供生产账号认证。
 
@@ -78,7 +79,7 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 ## 6 自动验收与真实 API
 
 ```powershell
-.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.venv\Scripts\python.exe -m pip install -r requirements.txt
 .venv\Scripts\python.exe -m pytest -q
 # 复赛真实模型验收：文件分析、跨文件核对、批次预览/修订/确认、协作、长上下文与越权拒绝
 .venv\Scripts\python.exe tests/semifinal_live_acceptance.py
@@ -113,6 +114,7 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 | `docs/SEMIFINAL_ARCHITECTURE.md` | 复赛架构、流程与工程取舍 |
 | `docs/SEMIFINAL_AUDIT.md` | 官方要求、加分方向与验收逐项对照 |
 | `docs/STARTUP.md` | 本启动、验收和故障说明 |
+| `docs/PROJECT_STRUCTURE.md` | 目录树、文件数量、模块职责和交付边界 |
 | `docs/REQUIREMENTS.md` | 官网基础要求与加分项对照 |
 | `docs/EXPERIMENTS.md` | 测试范围、真实API对比与限制 |
 | `docs/DESIGN.md` | 更详细的工程设计与参考 |

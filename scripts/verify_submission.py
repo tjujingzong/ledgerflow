@@ -46,10 +46,9 @@ def main(args):
         source_manifest = [dict(row, path=row['path'].removeprefix('LedgerFlow/'))
                            for row in manifest if row['path'].startswith('LedgerFlow/')]
         runtime = {row['path']: row['sha256'] for row in source_manifest if (
-            row['path'].split('/')[0] in {'src', 'static', 'templates', 'assets', 'scripts'}
-            or row['path'] in {'server.py', '.env.example', 'start_web.bat', 'run.bat', 'run.sh',
-                               'requirements.txt', 'requirements-lock.txt', 'requirements-dev.txt',
-                               'requirements-ui.txt', 'pytest.ini'}
+            row['path'].split('/')[0] in {'src', 'static', 'templates', 'assets', 'scripts', 'tools'}
+            or row['path'] in {'server.py', '.env.example', 'requirements.txt',
+                               'requirements-lock.txt', 'pytest.ini'}
             or row['path'].startswith('tests/') and row['path'].count('/') == 1)}
         report['testedRuntimeSha256'] = runtime
         assert set(names) == {'MANIFEST.json'} | {row['path'] for row in manifest}
@@ -59,7 +58,8 @@ def main(args):
         for name, digest in ASSETS.items():
             assert hashlib.sha256(z.read('LedgerFlow/assets/' + name)).hexdigest() == digest
         for required in ['server.py', '作品使用说明.md', '自主创新说明.md', '.env.example',
-                         'requirements-lock.txt', 'docs/SEMIFINAL_ARCHITECTURE.md',
+                         'requirements-lock.txt', 'tools/start_web.bat',
+                         'docs/SEMIFINAL_ARCHITECTURE.md',
                          'docs/SEMIFINAL_AUDIT.md', 'docs/STARTUP.md', 'docs/REQUIREMENTS.md',
                          'docs/EXPERIMENTS.md']:
             assert 'LedgerFlow/' + required in names, required
@@ -107,7 +107,7 @@ def main(args):
 
                 print('CLEAN INSTALL runtime lock + pytest', flush=True)
                 run(['-m', 'pip', '--isolated', 'install', '--index-url', 'https://pypi.org/simple',
-                     '--retries', '1', '--timeout', '20', '-q', '-r', 'requirements-lock.txt', 'pytest==8.4.2'])
+                     '--retries', '1', '--timeout', '20', '-q', '-r', 'requirements-lock.txt'])
                 regression = run(['-m', 'pytest', '-q'])
                 print(regression.strip(), flush=True)
                 report['regression'] = regression.strip()

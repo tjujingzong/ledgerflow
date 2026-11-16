@@ -26,11 +26,10 @@ def main():
     for name in [
         'server.py', 'README.md', '00_评审入口.md', '作品使用说明.md', '自主创新说明.md',
         '.gitignore', '.gitattributes', 'requirements.txt', 'requirements-lock.txt',
-        'requirements-dev.txt', 'requirements-ui.txt', 'pytest.ini',
-        '.env.example', 'start_web.bat', 'run.bat', 'run.sh', 'data/README.md',
+        'pytest.ini', '.env.example', 'data/README.md',
     ]:
         add(ROOT / name)
-    for directory in ['src', 'static', 'templates', 'assets', 'scripts', 'docs']:
+    for directory in ['src', 'static', 'templates', 'assets', 'scripts', 'docs', 'tools']:
         for path in (ROOT / directory).rglob('*'):
             if path.is_file() and '__pycache__' not in path.parts and 'archive' not in path.parts:
                 add(path)
