@@ -2,7 +2,6 @@
 import asyncio
 import json
 import os
-import queue
 import re
 import sqlite3
 import threading
@@ -29,7 +28,7 @@ from src.tools.finance_tools import FinanceTools
 
 def create_app(config=None):
     app = Flask(__name__)
-    app.config['MAX_CONTENT_LENGTH'] = 128 * 1024
+    app.config['MAX_CONTENT_LENGTH'] = 21 * 1024 * 1024
     cfg = config or get_config()
     if cfg.database.path == ':memory:':
         cfg.database.path = str(cfg.runtime_db_path('app.db'))
@@ -42,6 +41,10 @@ def create_app(config=None):
     if not initial.conn.execute('SELECT 1 FROM knowledge_rules LIMIT 1').fetchone():
         KnowledgeBase(initial).bootstrap()
     TaskService(initial)
+    from src.platform.registry import Registry
+    from src.platform.runs import Runs
+    Registry(initial).bootstrap()
+    Runs.recover(initial)
     initial.close()
     session_locks = {}
     lock_guard = threading.Lock()
@@ -57,7 +60,9 @@ def create_app(config=None):
     def open_database():
         if not request.path.startswith('/api/'):
             return
-        if request.method in {'POST', 'PATCH', 'PUT'}:
+        if request.method in {'POST', 'PATCH', 'PUT'} and request.path != '/api/documents/upload':
+            if request.content_length and request.content_length > 128 * 1024:
+                raise TaskError('请求内容超过128KB。', 413)
             body = request.get_json(silent=True)
             if not isinstance(body, dict):
                 raise TaskError('请求内容必须是 JSON 对象。')
@@ -84,7 +89,7 @@ def create_app(config=None):
         return jsonify(success=False, error='数据操作未完成，请刷新后重试。'), 503
 
     def identity():
-        body = request.get_json(silent=True) or {}
+        body = request.form if request.path=='/api/documents/upload' else (request.get_json(silent=True) or {})
         # Explicit demo identity switch; production must bind this to real auth.
         uid = request.headers.get('X-Demo-User') or body.get('user_id') or request.args.get('user_id', 'U001')
         if not isinstance(uid, str) or not g.db.get_user(uid):
@@ -93,7 +98,7 @@ def create_app(config=None):
 
     def context(write=False):
         uid = identity()
-        body = request.get_json(silent=True) or {}
+        body = request.form if request.path == '/api/documents/upload' else (request.get_json(silent=True) or {})
         cid = body.get('company_id') or request.args.get('company_id', 'C001')
         if not isinstance(cid, str):
             raise TaskError('企业编号格式不正确。')
@@ -367,7 +372,7 @@ def create_app(config=None):
             except (ValueError, TypeError):
                 raise TaskError('重要性应为 0–1，有效期应为 1–365 天。')
             mid = memory.save_long_term_memory(uid, content.strip(), memory_type=kind, company_id=cid,
-                                               tags=tags, importance=importance, ttl_days=days)
+                                               tags=tags, importance=importance, ttl_days=days,topic=body.get('topic') or None)
             return jsonify(success=True, id=mid)
         return jsonify([dict(id=m.memory_id, type=m.memory_type, content=m.content, importance=m.importance,
                              tags=m.tags, companyId=m.company_id, createdAt=m.created_at.isoformat(),
@@ -395,7 +400,7 @@ def create_app(config=None):
         if tags is not None and (not isinstance(tags, list) or len(tags)>10 or any(not isinstance(t,str) or len(t)>40 for t in tags)):
             raise TaskError('标签格式不正确。')
         try:
-            MemoryManager(g.db,cfg).update_memory(mid,uid,cid,body.get('content'),importance=importance,tags=tags)
+            MemoryManager(g.db,cfg).update_memory(mid,uid,cid,body.get('content'),importance=importance,tags=tags,ttl_days=body.get('expireDays'))
         except ValueError as exc:
             raise TaskError(str(exc))
         return jsonify(success=True,id=mid)
@@ -533,12 +538,16 @@ def create_app(config=None):
     @app.post('/api/chat/start')
     def chat_start():
         uid, cid, month, year, _ = context()
+        from src.platform.registry import Registry
+        agent_id = request.get_json().get('agent_id','ledger')
+        Registry(g.db).resolve(uid,cid,agent_id)
         sid = uuid.uuid4().hex
         g.db.save_session(sid, uid, cid)
         with g.db._transaction() as conn:
             body = request.get_json()
             selected = f'{year}-{month:02d}' if 'month' in body and 'year' in body else None
             conn.execute('UPDATE sessions SET current_month=? WHERE session_id=?', (selected, sid))
+            conn.execute('INSERT INTO session_agents(session_id,agent_id) VALUES (?,?)',(sid,agent_id))
         return jsonify(success=True, sessionId=sid,progress=MemoryManager(g.db,cfg).task(uid,cid))
 
     def chat_session(sid):
@@ -552,7 +561,9 @@ def create_app(config=None):
     def chat_history(sid):
         session = chat_session(sid)
         messages = MemoryManager(g.db, cfg).get_recent_messages(sid, 100)
+        selected=g.db.conn.execute('SELECT agent_id,attachments FROM session_agents WHERE session_id=?',(sid,)).fetchone()
         return jsonify(sessionId=sid, companyId=session['current_company'], period=session['current_month'], messages=messages,
+                       agentId=selected['agent_id'] if selected else 'ledger',attachments=json.loads(selected['attachments']) if selected else [],
                        progress=MemoryManager(g.db,cfg).task(session['user_id'],session['current_company']))
 
     @app.post('/api/chat/<sid>/approval')
@@ -580,7 +591,10 @@ def create_app(config=None):
             if progress.get('taskId')!=target['id'] or progress.get('presentedSession')!=sid:
                 raise TaskError('预览已更新或尚未在当前对话展示，请先恢复任务。',409)
             rid='rec_'+uuid.uuid4().hex[:12]
-            workflow=ConversationWorkflow(g.db,memory,uid,cid,sid,rid,progress.get('month'),progress.get('year'))
+            from src.platform.registry import Registry
+            selected=g.db.conn.execute('SELECT agent_id FROM session_agents WHERE session_id=?',(sid,)).fetchone()
+            policy=Registry(g.db).resolve(uid,cid,selected[0] if selected else 'ledger')
+            workflow=ConversationWorkflow(g.db,memory,uid,cid,sid,rid,progress.get('month'),progress.get('year'),policy)
             message='确认保存本次预览' if action=='confirm' else '取消本次预览'
             outcome=workflow.apply({'intent':action,'goal':progress.get('goal','处理发票变更'),
                 'authorization_quote':message,'queries':[]},message)
@@ -626,102 +640,10 @@ def create_app(config=None):
 
     @app.post('/api/chat/stream')
     def chat_stream():
-        body = request.get_json()
-        sid, message = body.get('session_id'), body.get('message')
-        if not isinstance(sid, str) or not isinstance(message, str) or not 1 <= len(message.strip()) <= 8000:
-            raise TaskError('请选择任务会话，并填写 1–8000 字符的消息。')
-        session = chat_session(sid)
-        if not (cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY')):
-            raise TaskError('请在右上角模型设置中填写 API Key 并测试连接。', 503)
-        mutex = acquire_scope(session['user_id'],session['current_company'])
+        return durable_runs.stream_chat()
 
-        events = queue.Queue(maxsize=128)
-        disconnected = threading.Event()
-        worker_state = {}
-
-        def publish(event):
-            while not disconnected.is_set():
-                try:
-                    events.put(event, timeout=.2)
-                    return
-                except queue.Full:
-                    continue
-
-        def worker():
-            database = None
-            loop = asyncio.new_event_loop()
-            try:
-                # Each streaming run owns its connection; request teardown can
-                # close g.db as soon as the SSE response headers are sent.
-                database = Database(cfg)
-                memory = MemoryManager(database, cfg)
-                kb = KnowledgeBase(database)
-                agent = CoreAgent(database, kb, memory, FinanceTools(database, kb), LLMClient(cfg), cfg)
-                year, month = map(int, session['current_month'].split('-')) if session['current_month'] else (None,None)
-
-                async def run():
-                    async for event in agent.process_stream(sid, session['user_id'],
-                            session['current_company'], message.strip(), month, year):
-                        if disconnected.is_set():
-                            raise asyncio.CancelledError()
-                        publish(event)
-
-                task = loop.create_task(run())
-                worker_state.update(loop=loop, task=task)
-                if disconnected.is_set():
-                    task.cancel()
-                loop.run_until_complete(task)
-            except asyncio.CancelledError:
-                pass
-            except Exception as exc:
-                app.logger.error('Streaming request failed: %s', type(exc).__name__)
-                publish({'type': 'error', 'message': '本次请求未完成，请重试；已执行的工具记录会保留。'})
-            finally:
-                loop.run_until_complete(loop.shutdown_asyncgens())
-                loop.close()
-                if database:
-                    database.close()
-                mutex.release()
-                publish(None)
-
-        thread = threading.Thread(target=worker, daemon=True, name=f'chat-{sid[:8]}')
-        try:
-            thread.start()
-        except Exception:
-            mutex.release()
-            raise
-
-        def generate():
-            finished = False
-            try:
-                yield ': connected\n\n'
-                while True:
-                    try:
-                        event = events.get(timeout=10)
-                    except queue.Empty:
-                        yield ': keep-alive\n\n'
-                        continue
-                    if event is None:
-                        finished = True
-                        break
-                    yield f"event: {event['type']}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-                    if event['type'] == 'done':
-                        finished = True
-                        break
-            finally:
-                if not finished:
-                    disconnected.set()
-                    loop, task = worker_state.get('loop'), worker_state.get('task')
-                    if loop and task and not loop.is_closed():
-                        try:
-                            loop.call_soon_threadsafe(task.cancel)
-                        except RuntimeError:
-                            pass
-
-        return Response(generate(), mimetype='text/event-stream', headers={
-            'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no',
-        })
-
+    from src.platform.api import register
+    durable_runs=register(app,cfg,context,identity,chat_session,acquire_scope)
     return app
 
 

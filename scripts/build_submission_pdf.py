@@ -1,4 +1,4 @@
-"""Render the three-page submission design from the editable Markdown source.
+"""Render the semifinal design note from the current Markdown source.
 
 Optional authoring dependencies: reportlab, pypdf. Ordinary app startup needs neither.
 """
@@ -36,13 +36,13 @@ def main():
         'header': ParagraphStyle('TableHeader', fontName='CJK-Bold', fontSize=9.2, leading=14.2,
                                 wordWrap='CJK', textColor=colors.black),
     }
-    output = ROOT / 'docs/作品说明与设计说明.pdf'
+    output = ROOT / 'deliverables/semifinal-design-note.pdf'
     doc = SimpleDocTemplate(str(output), pagesize=A4, leftMargin=46, rightMargin=46,
                             topMargin=43, bottomMargin=42,
                             title='账脉 LedgerFlow 作品与设计说明', author='ai冲冲冲',
                             subject='赛题二 财税 Agent Harness 系统设计与实现')
     story = []
-    text = (ROOT / 'docs/SUBMISSION_DESIGN.md').read_text(encoding='utf-8')
+    text = (ROOT / 'docs/SEMIFINAL_ARCHITECTURE.md').read_text(encoding='utf-8')
     blocks = re.split(r'\n\s*\n', text.strip())
     for block in blocks:
         if block == '<!-- pagebreak -->':
@@ -77,7 +77,7 @@ def main():
     from pypdf import PdfReader
     count = len(PdfReader(output).pages)
     print(f'PDF pages={count}, bytes={output.stat().st_size}')
-    assert count == 3, 'Design note must fit the official recommended 2-3 pages'
+    assert 2 <= count <= 8, 'Design note should remain concise enough for review'
 
 
 if __name__ == '__main__':

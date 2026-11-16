@@ -2,7 +2,7 @@
 
 财税 Agent Harness 工作台。围绕一个真实任务完成查询、追问、补充、更正、预览、确认保存和回读核验，任务跨对话和服务重启保留。
 
-参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二。评审请从 `00_评审入口.md` 开始；三页作品说明见 `docs/作品说明与设计说明.pdf`，完整启动验收见 `docs/STARTUP.md`，官网基础要求及加分项对照见 `docs/REQUIREMENTS.md`。最终上传文件由打包脚本生成于 `deliverables/final/`，分别为 `赛题二ai冲冲冲.mp4` 和 `赛题二ai冲冲冲.zip`。
+参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二。评审请从 `作品使用说明.md` 开始，再看 `自主创新说明.md`；完整启动验收见 `docs/STARTUP.md`，复赛架构与官方要求对照见 `docs/SEMIFINAL_ARCHITECTURE.md`、`docs/SEMIFINAL_AUDIT.md`。最终上传文件由打包脚本生成于 `deliverables/final/`，分别为 `赛题二ai冲冲冲.mp4` 和 `赛题二ai冲冲冲.zip`。
 
 ## 启动
 
@@ -18,7 +18,7 @@ Copy-Item .env.example .env
 
 最终验证版本另固定于 `requirements-lock.txt`，可替代上述 `requirements.txt` 使用；包含依赖的传递版本，全新解压安装验证以该文件为准。
 
-打开 http://127.0.0.1:5002/ 。已有虚拟环境可直接运行 `start_web.bat`。Linux/macOS 使用 `.venv/bin/python`。`main.py`、`app.py`、`demo_agent.py` 是同一主应用的兼容启动入口。
+打开 http://127.0.0.1:5002/ 。已有虚拟环境可直接运行 `start_web.bat`。Linux/macOS 使用 `.venv/bin/python`。主应用入口为 `server.py`。
 
 `.env` 支持 `DEEPSEEK_API_KEY`、`DEEPSEEK_API_BASE`、`DEEPSEEK_MODEL`、`DB_PATH`。进程环境变量优先于文件；设置面板可以测试连接、修改当前进程配置，并选择保存到本机 `.env`。密钥字段留空保留已有值，读取设置只返回掩码。需要兼容 Chat Completions、JSON 模式及流式响应的模型服务。
 
@@ -53,19 +53,19 @@ Copy-Item .env.example .env
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest -q
 # 真实模型完整业务验收，使用临时数据库
-.venv\Scripts\python.exe tests/competition2_live_acceptance.py
+.venv\Scripts\python.exe tests/semifinal_live_acceptance.py
 # 在全新虚拟环境安装运行依赖、启动并调用真实 API
 .venv\Scripts\python.exe tests/clean_install_smoke.py
 # 浏览器、移动端及真实录屏（需要额外安装）
 .venv\Scripts\python.exe -m pip install -r requirements-ui.txt
 .venv\Scripts\python.exe -m playwright install chromium
-.venv\Scripts\python.exe tests/competition2_browser_demo.py
+.venv\Scripts\python.exe tests/semifinal_browser_smoke.py
 # 重新制作中文解说 MP4（还需系统安装 FFmpeg / FFprobe）
 .venv\Scripts\python.exe -m pip install -r requirements-video.txt
 .venv\Scripts\python.exe scripts/produce_demo.py all
 ```
 
-API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出凭据。测试中期的失败报告不作为最终验收。最终对照表见 `docs/competition2-final-audit.md`；设计取舍见 `docs/DESIGN.md`。
+API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出凭据。测试中期的失败报告不作为最终验收。复赛对照表见 `docs/SEMIFINAL_AUDIT.md`；设计取舍见 `docs/DESIGN.md`。
 
 视频制作细节、解说稿与分阶段复现命令见 `deliverables/DEMO.md`。普通启动不需要视频制作依赖。
 
@@ -81,4 +81,4 @@ API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出�
 | `src/tools/analytics.py` | 受约束的财务语义查询 |
 | `src/knowledge/`、`src/memory/` | 有效规则与独立记忆 |
 
-第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖。最终提交包采用白名单生成，排除 `.env`、虚拟环境、当前账套和历史调试产物；打包命令为 `python scripts/package_submission.py`。
+第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖。最终提交包采用白名单生成，排除 `.env`、虚拟环境、当前账套和历史归档；打包命令为 `python scripts/package_submission.py`。

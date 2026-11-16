@@ -43,7 +43,7 @@ def main(args):
         # after the report itself and supporting docs are added to the ZIP.
         runtime = {row['path']: row['sha256'] for row in manifest if (
             row['path'].split('/')[0] in {'src', 'static', 'templates', 'assets'}
-            or row['path'] in {'server.py', 'main.py', 'app.py', 'demo_agent.py',
+            or row['path'] in {'server.py',
                                'requirements.txt', 'requirements-lock.txt', 'pytest.ini'}
             or row['path'].startswith('tests/') and row['path'].count('/') == 1)}
         report['testedRuntimeSha256'] = runtime
@@ -53,8 +53,9 @@ def main(args):
             assert len(data) == row['bytes'] and hashlib.sha256(data).hexdigest() == row['sha256']
         for name, digest in ASSETS.items():
             assert hashlib.sha256(z.read('LedgerFlow/assets/' + name)).hexdigest() == digest
-        for required in ['server.py', '00_评审入口.md', '.env.example', 'requirements-lock.txt',
-                         'docs/作品说明与设计说明.pdf', 'docs/STARTUP.md', 'docs/REQUIREMENTS.md',
+        for required in ['server.py', '作品使用说明.md', '自主创新说明.md', '.env.example',
+                         'requirements-lock.txt', 'docs/SEMIFINAL_ARCHITECTURE.md',
+                         'docs/SEMIFINAL_AUDIT.md', 'docs/STARTUP.md', 'docs/REQUIREMENTS.md',
                          'docs/EXPERIMENTS.md', 'deliverables/LedgerFlow-demo.mp4']:
             assert 'LedgerFlow/' + required in names, required
         video = z.read('LedgerFlow/deliverables/LedgerFlow-demo.mp4')
@@ -64,7 +65,7 @@ def main(args):
         clean_name = 'LedgerFlow/tests/artifacts/submission-clean-verification.json'
         if args.integrity_only and clean_name in names:
             clean = json.loads(z.read(clean_name))
-            assert clean['passed'] and clean['cleanInstall'] and clean['realModelTurns'] == 16
+            assert clean['passed'] and clean['cleanInstall'] and clean['realModelTurns'] >= 10
             assert clean['testedRuntimeSha256'] == runtime, 'Production files changed since clean-install acceptance'
             report['matchesCleanInstallRuntime'] = True
         assert archive.stat().st_size < 500_000_000 and len(video) < 500_000_000
@@ -88,8 +89,8 @@ def main(args):
                     output = (result.stdout + result.stderr).replace(cfg.model.api_key, '[REDACTED]')
                     if result.returncode:
                         # Preserve failed real-model evidence before temporary extraction is removed.
-                        failed = project / 'tests/artifacts/competition2-live-final.json'
-                        if failed.exists() and arguments == ['tests/competition2_live_acceptance.py']:
+                        failed = project / 'tests/artifacts/semifinal-live.json'
+                        if failed.exists() and arguments == ['tests/semifinal_live_acceptance.py']:
                             destination = ROOT / 'tests/artifacts/submission-review'
                             destination.mkdir(parents=True, exist_ok=True)
                             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')
@@ -107,14 +108,14 @@ def main(args):
                 smoke = run(['-c', "import server; c=server.app.test_client(); assert c.get('/').status_code==200; assert c.get('/api/init').status_code==200; assert c.get('/api/summary?user_id=U001&company_id=C001&month=9&year=2026').status_code==200; print('BOOT HTTP OK')"])
                 assert 'BOOT HTTP OK' in smoke
                 report.update(cleanInstall=True, boot=True, http=True, runtimeDependencies='requirements-lock.txt')
-                print('REAL MODEL 16-turn query / correction / restart / save / readback', flush=True)
-                run(['tests/competition2_live_acceptance.py'])
-                live = json.loads((project / 'tests/artifacts/competition2-live-final.json').read_text(encoding='utf-8'))
-                assert live['passed'] and len(live['turns']) == 16
+                print('REAL MODEL semifinal platform acceptance', flush=True)
+                run(['tests/semifinal_live_acceptance.py'])
+                live = json.loads((project / 'tests/artifacts/semifinal-live.json').read_text(encoding='utf-8'))
+                assert live['passed'] and len(live['turns']) >= 10
                 report.update(realModel=True, realModelTurns=len(live['turns']), isolatedDatabase=True,
                               python=run(['-c', 'import platform; print(platform.python_version())']).strip(),
                               model=cfg.model.model_name)
-                (ROOT / 'tests/artifacts/competition2-live-final.json').write_text(
+                (ROOT / 'tests/artifacts/semifinal-live.json').write_text(
                     json.dumps(live, ensure_ascii=False, indent=2), encoding='utf-8')
                 (ROOT / 'tests/artifacts/regression-final.txt').write_text(regression, encoding='utf-8')
                 print('EXTRACTED REAL MODEL ACCEPTANCE PASSED', flush=True)

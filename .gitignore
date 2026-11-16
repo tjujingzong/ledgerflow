@@ -28,8 +28,8 @@ tests/artifacts/*
 !tests/artifacts/README.md
 # 保留最终验收证据；历史调试记录、临时账套与录屏缓存不提交
 !tests/artifacts/regression-final.txt
-!tests/artifacts/competition2-live-final.json
-!tests/artifacts/competition2-browser-final.json
+!tests/artifacts/semifinal-live.json
+!tests/artifacts/semifinal-browser.json
 !tests/artifacts/clean-install-report.json
 !tests/artifacts/browser-chat-report.json
 !tests/artifacts/unslop-ui-report.json
@@ -53,6 +53,8 @@ logs/
 /deliverables/package-verification.json
 /deliverables/final/
 /deliverables/final-integrity.json
+/deliverables/archive/
+/docs/archive/
 !tests/artifacts/context-benchmark.json
 !tests/artifacts/submission-clean-verification.json
 !tests/artifacts/provider-failure-example.json

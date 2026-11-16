@@ -12,6 +12,6 @@ def main():
     args=parser.parse_args()
     subprocess.run([sys.executable,'-m','pytest','-q'],cwd=ROOT,check=True)
     if args.live:
-        subprocess.run([sys.executable,'-X','utf8',str(ROOT/'tests/competition2_live_acceptance.py')],cwd=ROOT,check=True)
+        subprocess.run([sys.executable,'-X','utf8',str(ROOT/'tests/semifinal_live_acceptance.py')],cwd=ROOT,check=True)
 
 if __name__=='__main__':main()

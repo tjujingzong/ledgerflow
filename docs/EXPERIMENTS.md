@@ -6,9 +6,9 @@
 
 | 验证层 | 范围 | 证据 |
 | --- | --- | --- |
-| 程序回归 | 57项，含金额、权限、规则、任务恢复、原值/规则冲突、故障回滚、重复防护、SSE与输入预算 | `tests/artifacts/regression-final.txt` |
-| 真实API | 16轮，含查询、最大值、用途检查、缺内容追问、更正、重建应用、新会话、确认、回读、偏好CRUD、只读拒绝 | `competition2-live-final.json` |
-| 浏览器 | 页面实际操作、移动端布局、规则和记忆管理、逐次输入与工具记录、无JS错误 | `competition2-browser-final.json`、截图 |
+| 程序回归 | 75项，含平台注册、文件版本、批次事务、权限、规则、任务恢复、故障回滚、重复防护、SSE与输入预算 | `tests/artifacts/regression-final.txt` |
+| 真实API | 11轮复赛场景，含工资表、跨文件、Word 来源、批次预览/修订/确认、只读协作、长上下文和越权拒绝 | `tests/artifacts/semifinal-live.json` |
+| 浏览器 | 页面实际操作、移动端布局、Agent/Skill/知识/文件/规则/记忆管理、逐次输入与工具记录、无横向溢出 | `tests/artifacts/semifinal-browser.json`、截图 |
 | 清洁安装 | 原始运行依赖安装、HTTP页面/API、模型连接；最终ZIP另以固定版本解压安装并跑完整链路 | `clean-install-report.json`、`submission-clean-verification.json` |
 | 视频 | 253.874秒、1920×1080、H.264/AAC、完整解码、字幕/章节、真实录制业务断言 | `deliverables/video-verification.json` |
 
@@ -18,7 +18,7 @@
 
 ## 输入方式对比
 
-目的：检验长对话后，任务更正、有效规则、企业边界与当前回读信息是否仍能被正确使用。脚本 `scripts/benchmark_context.py` 使用真实API，仅读不写。用例是预设合成对话，规则事实来自主办方材料，不冒充生产流量。
+目的：检验长对话后，任务更正、有效规则、企业边界与当前回读信息是否仍能被正确使用。历史上下文实验报告 `tests/artifacts/context-benchmark.json` 保留了真实API对比；当前复赛对照由 `scripts/benchmark_semifinal.py` 以同模型、同初始账套和同批量任务复现，不冒充生产流量。
 
 四个用例：恢复最新更正的F009用途；甲企业800元发票按2.0每张必填；乙企业刚好1000元按R003判定；以当前回读替代历史“未保存”结论。每个用例插入40条无关历史，比较最近6条、全历史、按作用域选择的检查点/规则/回读。每策略每用例仅1次，轮换策略调用顺序，温度0，输出上限180 token，结果全部保留。
 
@@ -34,10 +34,10 @@ API返回的usage是用量依据，原始字段随报告保留。未获得供应
 
 耗时含网络、缓存、排队与可能的有限重试，本实验不足以证明稳定加速；4个用例也不足以推断总体正确率、统计显著差异或所有模型的表现。对比用于说明为什么不能只截取最近聊天、为什么要分开保存任务和规则。完整Harness正确性由独立业务验收与故障回归验证，不能由这张小表替代。
 
-复现：配置自己的API后运行 `.venv\Scripts\python.exe scripts/benchmark_context.py`。结果覆盖`tests/artifacts/context-benchmark.json`，保留每次实际输入、答案、预期、usage和耗时。不同时间及模型的数值可能变化。
+复赛对照复现：配置自己的API后运行 `.venv\Scripts\python.exe scripts/benchmark_semifinal.py --project . --report tests/artifacts/semifinal-comparison-after.json`。结果保留每次实际输入、答案、预期、耗时、调用和条件判定；不同时间及模型的数值可能变化。
 
 ## 最终提交包检查
 
-运行 `scripts/package_submission.py` 生成两个上传文件；运行 `scripts/verify_submission.py` 从ZIP解压、新建环境、安装固定运行依赖与pytest，检查页面/API，运行57项回归与16轮真实模型验收。凭据仅传入子进程环境。报告写回后重新打包，再用 `--integrity-only` 检查最终包逐文件哈希、原始数据、视频、秘密排除及500MB限制。
+运行 `scripts/package_submission.py` 生成两个上传文件；运行 `scripts/verify_submission.py` 从ZIP解压、新建环境、安装固定运行依赖与pytest，检查页面/API，运行回归与复赛真实模型验收。凭据仅传入子进程环境。报告写回后重新打包，再用 `--integrity-only` 检查最终包逐文件哈希、原始数据、视频、秘密排除及500MB限制。
 
 不把回归中的模型替身测试冒充真实API，也不将演示旁白当作业务执行证据。视频剪去等待并延长关键结果阅读时间，保存行为和记录来自真实浏览器操作，制作说明见`deliverables/DEMO.md`。

@@ -12,10 +12,11 @@ async function api(endpoint, options = {}) {
     const body = await res.json().catch(() => ({})); if (!res.ok) throw new Error(body.error || `请求失败（${res.status}）`); return body;
   } finally { clearTimeout(timer); }
 }
-function showToast(message, type='info') { const el=document.createElement('div'); el.className=`toast ${type}`; el.textContent=message; $('toastContainer').appendChild(el); setTimeout(()=>el.remove(),3500); }
+async function apiForm(endpoint, form) { const res=await fetch(`/api${endpoint}`,{method:'POST',body:form}); const body=await res.json().catch(()=>({})); if(!res.ok)throw new Error(body.error||`请求失败（${res.status}）`); return body; }
+function showToast(message, type='info') { const el=document.createElement('div'); el.className=`toast ${type}`; el.textContent=message; $('toastContainer').appendChild(el); while($('toastContainer').children.length>2)$('toastContainer').firstChild.remove(); setTimeout(()=>el.remove(),3500); }
 function query(kind) { const {year,month}=period(); return `company_id=${state.currentCompany}&user_id=${state.currentUser}&month=${month}&year=${year}`; }
 function setActiveTab(tab) { document.querySelectorAll('.nav-item').forEach(x=>(x.classList.toggle('active',x.dataset.tab===tab),x.dataset.tab===tab?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'))); document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${tab}`)); setMobileNavigation(false); }
-function navigate(tab) { setActiveTab(tab); const labels={dashboard:'总览',chat:'任务对话',invoicing:'发票台账',transactions:'银行流水',rules:'规则版本',memories:'记忆与上下文',logs:'执行轨迹'}; document.title=`${labels[tab]} · 账脉 LedgerFlow`; if(tab==='dashboard')loadDashboard(); if(tab==='invoicing')loadInvoices(); if(tab==='transactions')loadTransactions(); if(tab==='rules')loadRules(); if(tab==='memories')loadMemories(); if(tab==='logs')loadLogs(); if(tab==='chat')initChatSession().catch(()=>{}); }
+function navigate(tab) { setActiveTab(tab); const labels={dashboard:'总览',chat:'任务对话',invoicing:'发票台账',transactions:'银行流水',rules:'规则版本',memories:'记忆与上下文',logs:'执行轨迹',platform:'Agent 与能力',documents:'资料库'}; document.title=`${labels[tab]} · 账脉 LedgerFlow`; if(tab==='dashboard')loadDashboard(); if(tab==='invoicing')loadInvoices(); if(tab==='transactions')loadTransactions(); if(tab==='rules')loadRules(); if(tab==='memories')loadMemories(); if(tab==='logs')loadLogs(); if(tab==='platform')loadPlatform(); if(tab==='documents')loadDocuments(); if(tab==='chat')initChatSession().catch(()=>{}); }
 function syncContext(){
   const [year,month]=state.currentMonth.split('-');
   const company=state.currentCompany==='C001'?'甲企业':'乙企业';
@@ -91,6 +92,8 @@ let memoryItems=[];
 function openMemoryEditor(item=null){
   const form=$('addMemoryModal').querySelector('form');form.dataset.memoryId=item?.id||'';
   $('memoryModalTitle').textContent=item?'更正记忆':'新增记忆';
+  if($('memoryExpireDays'))$('memoryExpireDays').value=item?.expiresAt?Math.max(1,Math.ceil((Date.parse(item.expiresAt)-Date.now())/86400000)):30;
+  if($('memoryTopic')){$('memoryTopic').value='';$('memoryTopic').disabled=Boolean(item);}
   $('memoryContent').value=item?.content||'';$('memoryImportance').value=item?.importance??.5;
   $('importanceValue').value=item?.importance??.5;$('memoryTags').value=(item?.tags||[]).join(',');
   $('memoryType').value=item?.type||'preference';$('memoryType').disabled=Boolean(item);
@@ -109,7 +112,7 @@ async function deleteMemory(id){if(!confirm('删除这条记忆？'))return;try{
 async function addMemory(e){
   e.preventDefault();const content=$('memoryContent').value.trim();if(!content)return;
   const id=e.target.dataset.memoryId;
-  try{await api(id?`/memories/${id}`:'/memories',{method:id?'PUT':'POST',body:JSON.stringify({user_id:state.currentUser,company_id:state.currentCompany,content,type:$('memoryType').value,importance:Number($('memoryImportance').value),tags:$('memoryTags').value.split(',').map(x=>x.trim()).filter(Boolean),expireDays:365})});
+  try{await api(id?`/memories/${id}`:'/memories',{method:id?'PUT':'POST',body:JSON.stringify({user_id:state.currentUser,company_id:state.currentCompany,content,type:$('memoryType').value,importance:Number($('memoryImportance').value),tags:$('memoryTags').value.split(',').map(x=>x.trim()).filter(Boolean),expireDays:Number($('memoryExpireDays')?.value||30),topic:$('memoryTopic')?.value.trim()||null})});
     $('addMemoryModal').close();loadMemories();showToast(id?'记忆已更正':'记忆已保存','success');
   }catch(e){showToast(`保存失败：${e.message}`,'error');}
 }
@@ -192,8 +195,8 @@ async function initChatSession(force=false){
   if(chatState.starting){await chatState.starting;if(!force&&chatState.contextKey===key)return chatState.sessionId;}
   chatState.starting=(async()=>{
     const {year,month}=period();
-    const r=await api('/chat/start',{method:'POST',body:JSON.stringify({user_id:state.currentUser,company_id:state.currentCompany,month,year})});
-    chatState.sessionId=r.sessionId;chatState.contextKey=key;renderTaskProgress(r.progress,null);return r.sessionId;
+    const r=await api('/chat/start',{method:'POST',body:JSON.stringify({user_id:state.currentUser,company_id:state.currentCompany,month,year,agent_id:$('chatAgent')?.value||'ledger'})});
+    chatState.sessionId=r.sessionId;chatState.contextKey=key;renderTaskProgress(r.progress,null);if(window.refreshChatControls)setTimeout(refreshChatControls,0);return r.sessionId;
   })();
   try{return await chatState.starting;}catch(e){showToast(`任务会话初始化失败：${e.message}`,'error');throw e;}finally{chatState.starting=null;}
 }
@@ -202,6 +205,7 @@ function taskDescription(p){return `${p.goal||'未完成任务'}${p.year&&p.mont
 function renderTaskProgress(progress,outcome){
   chatState.progress=progress;chatState.outcome=outcome;
   const box=$('taskProgress');if(!progress||!Object.keys(progress).length){box.innerHTML='';return;}
+  if((progress.batchId||progress.requestedChanges?.length)&&window.renderBatchProgress){renderBatchProgress(progress,outcome);return;}
   const preview=outcome?.preview,change=preview?.change;
   const restored=progress.taskId&&progress.presentedSession!==chatState.sessionId;
   box.innerHTML=`<section class="rail-card durable-task"><div class="rail-heading"><h3>${progress.taskId?'待确认变更':'任务进度'}</h3><span class="task-state-label">${esc(outcomeLabel(progress.status))}</span></div><p class="task-goal">${esc(progress.goal||'处理当前任务')}</p>${progress.month?`<p class="rail-note">${esc(progress.companyId)} · ${esc(progress.year)}.${esc(String(progress.month).padStart(2,'0'))}</p>`:''}${progress.pendingInvoices?.length?`<p class="task-pending">待办 ${progress.pendingInvoices.length} 项<br>${progress.pendingInvoices.map(i=>`<span class="task-invoice ${i===progress.priorityInvoiceId?'is-priority':''}">${esc(i)}${i===progress.priorityInvoiceId?' · 优先':''}</span>`).join('')}</p>`:''}${change?`<dl class="change-preview"><dt>${esc(change.invoiceId)} · ${change.field==='purpose'?'用途':'备注'}</dt><dd class="change-before">${esc(change.before||'原值未填写')}</dd><dd class="change-after">${esc(change.after)}</dd></dl><p class="rail-note">尚未保存，请核对变更内容。</p>`:progress.taskId?'<p class="rail-note">已找回待确认变更。先恢复并查看预览，再确认保存。</p>':''}<div class="task-buttons">${change&&!restored?'<button type="button" class="button button-dark" data-task-action="confirm">确认保存</button><button type="button" class="button button-light" data-task-action="cancel">取消变更</button>':'<button type="button" class="button button-light" data-resume-task>继续任务</button>'}</div></section>`;
@@ -241,7 +245,7 @@ document.addEventListener('click',async event=>{
 });
 function setChatBusy(busy){
   chatState.busy=busy; document.querySelectorAll('#taskProgress button').forEach(b=>b.disabled=busy);
-  ['sendChatBtn','clearChatBtn','companySelect','monthPicker','userSelect'].forEach(id=>{$(id).disabled=busy;});
+  ['sendChatBtn','clearChatBtn','companySelect','monthPicker','userSelect','chatAgent','chatSessionPicker','chatUploadBtn','recoverRunBtn'].forEach(id=>{if($(id))$(id).disabled=busy;});
   $('sendChatBtn').innerHTML=busy?'<span>处理中</span>':`<span>发送</span>${icon('send')}`;
   $('chatForm').setAttribute('aria-busy',String(busy));
 }
@@ -267,8 +271,11 @@ document.addEventListener('DOMContentLoaded',()=>{
 });
 async function sendChat(e){
   e.preventDefault();if(chatState.busy)return;
-  const input=$('chatInput'),text=input.value.trim();if(!text)return;
-  setChatBusy(true);appendChat('user',text);input.value='';
+  const pendingKey=`ledgerflow.pending.${state.currentUser}:${state.currentCompany}:${state.currentMonth}`;
+  const pending=JSON.parse(localStorage.getItem(pendingKey)||'null');
+  if(pending&&!e.recovery){showToast('上次回复尚未核对，请先点击“恢复回复”查看真实状态','warning');return;}
+  const input=$('chatInput'),text=e.recovery?pending?.message:input.value.trim();if(!text)return;
+  setChatBusy(true);if(!e.recovery)appendChat('user',text);input.value='';
   const row=appendChat('bot','');row.classList.add('is-streaming');
   const content=row.querySelector('.chat-content'),bubble=row.querySelector('.message-bubble');
   const feedback=document.createElement('div');feedback.className='chat-feedback';feedback.setAttribute('role','status');
@@ -282,8 +289,13 @@ async function sendChat(e){
   function schedule(){if(frame===null)frame=requestAnimationFrame(paint);}
   updateTaskPlan('plan');
   try{
+    if(e.recovery&&pending?.session_id){chatState.sessionId=pending.session_id;chatState.contextKey=`${state.currentUser}:${state.currentCompany}:${state.currentMonth}`;}
     await initChatSession();resetWatchdog();
-    const response=await fetch('/api/chat/stream',{method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({user_id:state.currentUser,session_id:chatState.sessionId,message:text})});
+    const payload=e.recovery?pending:{user_id:state.currentUser,session_id:chatState.sessionId,message:text,request_key:crypto.randomUUID()};
+    localStorage.setItem(pendingKey,JSON.stringify(payload));
+    const run=payload.runId?{runId:payload.runId}:await api('/runs',{method:'POST',body:JSON.stringify(payload)});
+    payload.runId=run.runId;localStorage.setItem(pendingKey,JSON.stringify(payload));
+    const response=await fetch(`/api/runs/${run.runId}/events?user_id=${state.currentUser}`,{signal:controller.signal});
     if(!response.ok){const body=await response.json().catch(()=>({}));throw new Error(body.error||`请求失败（${response.status}）`);}
     if(!response.body||!response.headers.get('content-type')?.includes('text/event-stream'))throw new Error('接口没有返回回复流，请刷新页面后重试。');
     await LedgerSSE.consume(response.body.getReader(),event=>{
@@ -293,15 +305,17 @@ async function sendChat(e){
       if(event.type==='delta'){markdown+=event.text;label.textContent='正在生成回答…';schedule();}
       if(event.type==='error'){failed=true;streamError=event.message;label.textContent=event.message;}
       if(event.type==='done'){
+        localStorage.removeItem(pendingKey);
         done=true;failed=!event.success;markdown=event.reply||markdown;renderTaskProgress(event.progress,event.outcome);schedule();
         if(event.recordId){const link=document.createElement('button');link.type='button';link.className='trace-link';link.textContent='查看本次执行记录';link.addEventListener('click',async()=>{navigate('logs');await loadLogs();const record=Array.from(document.querySelectorAll('.trace-card')).find(el=>el.querySelector('.trace-summary-main strong')?.textContent===event.recordId);if(record){record.open=true;record.scrollIntoView({behavior:'smooth',block:'start'});}});content.appendChild(link);}
+        if(window.renderSourceLinks)renderSourceLinks(content,event.sources||[]);
       }
     });
-    if(!done)throw new Error(streamError||'连接已中断，当前回复可能不完整，请重试。');
+    if(!done){const status=await api(`/runs/${run.runId}?user_id=${state.currentUser}`);if(status.run.status!=='running')localStorage.removeItem(pendingKey);throw new Error(streamError||'连接已中断。任务和结果已保留，请点击“恢复回复”。');}
     label.textContent=failed?'本次请求未完成，请查看回复与执行记录':outcomeLabel(chatState.outcome?.status);
     updateTaskPlan('verify',failed,!failed);$('planHint').textContent=outcomeLabel(chatState.outcome?.status);
   }catch(err){
-    failed=true;controller.abort();const message=err.name==='AbortError'?'等待模型响应超时，请重试。':err.message;
+    failed=true;controller.abort();const message=err.name==='AbortError'?'回复连接超时，任务已保留，请点击“恢复回复”。':err.message;
     label.textContent=message;feedback.classList.add('is-error');updateTaskPlan(currentStage,true);
     if(!markdown)markdown=message;
   }finally{
@@ -361,3 +375,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   $('exportBankBtn').addEventListener('click',async()=>{try{const data=await api(`/bank?${query()}`);exportCSV(data.items,`bank_${state.currentCompany}_${state.currentMonth}.csv`);}catch(error){showToast(error.message,'error');}});
 });
 function exportCSV(rows,name){if(!rows.length){showToast('没有可导出的数据','warning');return}const keys=Object.keys(rows[0]);const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(k=>JSON.stringify(r[k]??'')).join(','))].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();URL.revokeObjectURL(a.href);}
+
+document.addEventListener('DOMContentLoaded',()=>{
+  $('documentUploadForm')?.addEventListener('submit',async e=>{e.preventDefault();const file=$('documentFile').files[0];if(!file)return;const form=new FormData();form.append('file',file);form.append('visibility',$('documentVisibility').value);form.append('user_id',state.currentUser);form.append('company_id',state.currentCompany);try{await apiForm('/documents/upload',form);showToast('资料已上传并建立版本','success');e.target.reset();loadDocuments();}catch(err){showToast(`上传失败：${err.message}`,'error');}});
+});

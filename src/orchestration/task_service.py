@@ -11,6 +11,7 @@ import uuid
 
 from src.knowledge.knowledge_base import KnowledgeBase
 from src.tools.finance_tools import FinanceTools
+from src.core.errors import TaskError
 
 
 def canonical(value):
@@ -25,17 +26,12 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-class TaskError(ValueError):
-    def __init__(self, message, status=400):
-        super().__init__(message)
-        self.status = status
-
-
 class TaskService:
     READ_KINDS = {"amounts", "compliance", "review"}
     WRITE_KINDS = {"purpose", "remark"}
     READ_TOOLS = {'query_invoice_amounts', 'query_bank_stats', 'query_all_amounts',
-                  'check_purpose_compliance', 'analyze_finance', 'check_user_permission'}
+                  'check_purpose_compliance', 'analyze_finance', 'check_user_permission',
+                  'search_documents', 'read_document', 'analyze_document', 'compare_documents', 'search_knowledge', 'read_conversation'}
 
     def __init__(self, db):
         self.db = db
@@ -185,7 +181,11 @@ class TaskService:
             if type(month) is int and 1 <= month <= 12 and type(year) is int and 2000 <= year <= 2100:
                 task['rules'] = self.rules(company_id, month, year)
             self.event(task, 'plan', '已锁定企业、操作者和查询参数。')
-            result = getattr(self.tools, name)(user, company_id, **arguments)
+            try:
+                result = getattr(self.tools, name)(user, company_id, **arguments)
+            except (TaskError, ValueError, TypeError) as exc:
+                from src.tools.finance_tools import ToolResult
+                result = ToolResult(False, None, str(exc))
             task['result'] = {'success': result.success, 'data': result.data, 'error': result.error,
                               'sourceRule': result.source_rule}
             task['status'] = 'completed' if result.success else 'failed'
@@ -205,6 +205,12 @@ class TaskService:
                 return task
             if task["status"] != "waiting_confirmation":
                 raise TaskError("任务当前不能保存，请重新生成预览。", 409)
+            authority=task['params'].get('authority')
+            if authority:
+                from src.platform.registry import Registry
+                policy=Registry(self.db).resolve(user_id,task['companyId'],authority.get('agentId'))
+                if 'invoice_change' not in policy['tools'] or policy['fingerprint']!=authority.get('fingerprint'):
+                    raise TaskError('预览对应的Agent或能力版本已变化，请重新预览再确认。',409)
             invoice = self.db.get_invoice(task["companyId"], task["change"]["invoiceId"])
             current_rules = self.rules(task["companyId"], task["params"]["month"], task["params"]["year"])
             if not invoice or digest(invoice.to_dict()) != task["beforeHash"] or current_rules != task["rules"]:

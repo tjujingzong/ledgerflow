@@ -2,7 +2,7 @@
 
 个人参赛 · ai冲冲冲 · 赛题二：财税 Agent Harness 系统设计与实现
 
-本包包含可运行源码、原始赛题材料、三页设计说明、验收记录和中文解说视频。评审建议先读根目录 `00_评审入口.md`，再按下列步骤启动；不必重新制作视频或安装浏览器测试依赖。
+本包包含可运行源码、原始赛题材料、复赛设计说明、验收记录和中文解说视频。评审建议先读根目录 `作品使用说明.md` 与 `自主创新说明.md`，再按下列步骤启动；不必重新制作视频或安装浏览器测试依赖。
 
 ## 1 环境与安装
 
@@ -80,10 +80,10 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 ```powershell
 .venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 .venv\Scripts\python.exe -m pytest -q
-# 16轮真实模型、独立临时账套；输出完整证据
-.venv\Scripts\python.exe tests/competition2_live_acceptance.py
-# 4用例 x 3输入策略，真实模型对比，仅读不写
-.venv\Scripts\python.exe scripts/benchmark_context.py
+# 复赛真实模型验收：文件分析、跨文件核对、批次预览/修订/确认、协作、长上下文与越权拒绝
+.venv\Scripts\python.exe tests/semifinal_live_acceptance.py
+# 初赛同模型同任务对照与复赛结果证据（已随包提供）
+.venv\Scripts\python.exe scripts/benchmark_semifinal.py --project . --report tests/artifacts/semifinal-comparison-after.json
 # 从提交ZIP解压、新建环境、装依赖、回归、启动、真实模型验收
 # 在源码工作区已生成 deliverables/final/ 后使用默认路径
 .venv\Scripts\python.exe scripts/verify_submission.py
@@ -95,7 +95,7 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 
 浏览器/视频制作的可选依赖与命令见 README 和 `deliverables/DEMO.md`。包内已有最终视频，不需重新录制。历史 API 验收文本与视频分属独立临时数据库，用途文本可能不同；视频最终保存的是「九月车间生产设备维修配件」。
 
-设计PDF可选复现：另行安装 `reportlab`、`pypdf`，再运行 `scripts/build_submission_pdf.py`；默认使用Windows宋体和黑体，也可依次传入其他中文常规字体、粗体字体路径。此步骤只用于重新排版文档，不影响系统运行。
+设计说明可选排版：另行安装 `reportlab`、`pypdf`，再运行 `scripts/build_submission_pdf.py`；默认使用Windows宋体和黑体，也可依次传入其他中文常规字体、粗体字体路径。此步骤只用于生成评审辅助 PDF，不影响系统运行。
 
 ## 7 常见问题
 
@@ -110,9 +110,10 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 
 | 文件 | 用途 |
 | --- | --- |
-| `00_评审入口.md` | 阅读顺序、验收入口、参赛信息 |
-| `docs/作品说明与设计说明.pdf` | 三页作品及设计说明 |
-| `docs/SUBMISSION_DESIGN.md` | 说明书的可编辑文本源稿 |
+| `作品使用说明.md` | 阅读顺序、验收入口、参赛信息 |
+| `自主创新说明.md` | 初赛基线、复赛改进与可复核证据 |
+| `docs/SEMIFINAL_ARCHITECTURE.md` | 复赛架构、流程与工程取舍 |
+| `docs/SEMIFINAL_AUDIT.md` | 官方要求、加分方向与验收逐项对照 |
 | `docs/STARTUP.md` | 本启动、验收和故障说明 |
 | `docs/REQUIREMENTS.md` | 官网基础要求与加分项对照 |
 | `docs/EXPERIMENTS.md` | 测试范围、真实API对比与限制 |

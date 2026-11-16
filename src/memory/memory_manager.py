@@ -60,6 +60,7 @@ class MemoryManager:
         importance: float = 0.5,
         tags: Optional[List[str]] = None,
         ttl_days: Optional[int] = None,
+        topic: Optional[str] = None,
     ) -> str:
         """保存长期记忆"""
         if memory_type == "task_state":
@@ -68,6 +69,21 @@ class MemoryManager:
             raise ValueError('记忆内容应为 1–2000 字符。')
         if memory_type not in {'preference', 'context'}:
             raise ValueError('不支持的长期记忆类型。')
+        if ttl_days is not None and (type(ttl_days) is not int or not 1<=ttl_days<=365):
+            raise ValueError('有效期须为1–365天。')
+        if topic is not None:
+            if not isinstance(topic,str) or not 1<=len(topic.strip())<=80:
+                raise ValueError('记忆主题应为1–80字符。')
+            previous=self.db.conn.execute('SELECT memory_id FROM memory_topics WHERE user_id=? AND company_id=? AND type=? AND topic=?',
+                (user_id,company_id or '',memory_type,topic.strip())).fetchone()
+            if previous:
+                row=self.db.conn.execute('SELECT 1 FROM memories WHERE memory_id=? AND is_deleted=0',(previous[0],)).fetchone()
+                if row:
+                    self.update_memory(previous[0],user_id,company_id,content)
+                    if ttl_days:
+                        with self.db._transaction() as conn:
+                            conn.execute('UPDATE memories SET expires_at=? WHERE memory_id=?',((datetime.now()+timedelta(days=ttl_days)).isoformat(),previous[0]))
+                    return previous[0]
         old = self.db.conn.execute("""SELECT memory_id FROM memories WHERE user_id=?
             AND company_id IS ? AND memory_type=? AND content=? AND is_deleted=0""",
             (user_id, company_id, memory_type, content.strip())).fetchone()
@@ -90,6 +106,10 @@ class MemoryManager:
             tags=tags or [],
         )
         self.db.save_memory(mem)
+        if topic:
+            with self.db._transaction() as conn:
+                conn.execute('INSERT INTO memory_topics VALUES (?,?,?,?,?) ON CONFLICT(user_id,company_id,type,topic) DO UPDATE SET memory_id=excluded.memory_id',
+                    (user_id,company_id or '',memory_type,topic.strip(),mid))
         return mid
 
     def retrieve_memories(
@@ -100,6 +120,14 @@ class MemoryManager:
         min_importance: Optional[float] = None,
     ) -> List[Memory]:
         """检索长期记忆"""
+        # Remove expired active content and invalidate every cached prompt copy.
+        from src.platform.context import invalidate
+        with self.db._transaction() as conn:
+            expired=conn.execute('SELECT memory_id FROM memories WHERE user_id=? AND company_id IS ? AND is_deleted=0 AND expires_at IS NOT NULL AND expires_at<=?',
+                (user_id,company_id,datetime.now().isoformat())).fetchall()
+            if expired:
+                conn.execute("UPDATE memories SET is_deleted=1,content='',tags='[]' WHERE user_id=? AND company_id IS ? AND expires_at IS NOT NULL AND expires_at<=?",(user_id,company_id,datetime.now().isoformat()))
+                invalidate(self.db,user_id,company_id)
         memories = self.db.get_memories(user_id, company_id, memory_type)
         # 过滤过期
         now = datetime.now()
@@ -120,8 +148,8 @@ class MemoryManager:
         importance: float = 0.9,
     ):
         """更新任务状态记忆（每个用户/企业最多一条）"""
-        if not isinstance(state, str) or len(state) > 12000:
-            raise ValueError('任务状态必须是 12000 字符以内的文本。')
+        if not isinstance(state, str) or len(state) > 40000:
+            raise ValueError('任务状态必须是 40000 字符以内的文本。')
         mid = f"mem_{uuid.uuid4().hex[:8]}"
         with self.db._transaction() as conn:
             conn.execute("UPDATE memories SET is_deleted=1 WHERE user_id=? AND company_id IS ? AND memory_type='task_state' AND is_deleted=0", (user_id, company_id))
@@ -141,7 +169,7 @@ class MemoryManager:
         except ValueError:
             return {'goal': raw, 'status': 'waiting_input'}
 
-    def update_memory(self, memory_id, user_id, company_id, content, *, importance=None, tags=None):
+    def update_memory(self, memory_id, user_id, company_id, content, *, importance=None, tags=None, ttl_days=None):
         if not isinstance(content, str) or not 1 <= len(content.strip()) <= 2000:
             raise ValueError('记忆内容应为 1–2000 字符。')
         row = self.db.conn.execute("SELECT * FROM memories WHERE memory_id=? AND user_id=? AND company_id IS ? AND is_deleted=0", (memory_id,user_id,company_id)).fetchone()
@@ -149,14 +177,37 @@ class MemoryManager:
             raise ValueError('记忆不存在或不属于当前用户和企业。')
         if row['memory_type'] == 'task_state':
             raise ValueError('任务进度由任务流程维护，请在对话中更正或取消任务。')
+        if ttl_days is not None and (type(ttl_days) is not int or not 1<=ttl_days<=365):
+            raise ValueError('有效期须为1–365天。')
         with self.db._transaction() as conn:
             conn.execute("UPDATE memories SET content=?, importance=?, tags=? WHERE memory_id=?",
                 (content.strip(), importance if importance is not None else row['importance'],
                  json.dumps(tags,ensure_ascii=False) if tags is not None else row['tags'],memory_id))
+            if ttl_days is not None:
+                conn.execute('UPDATE memories SET expires_at=? WHERE memory_id=?',((datetime.now()+timedelta(days=ttl_days)).isoformat(),memory_id))
+            from src.platform.context import invalidate
+            from src.platform.registry import stamp
+            from src.orchestration.task_service import digest
+            invalidate(self.db,user_id,company_id)
+            conn.execute('INSERT INTO memory_history(memory_id,user_id,company_id,action,old_content,new_content,at) VALUES (?,?,?,?,?,?,?)',
+                (memory_id,user_id,company_id,'correct',digest(row['content']),digest(content.strip()),stamp()))
         return memory_id
 
     def delete_memory(self, memory_id: str, user_id: str) -> bool:
-        return self.db.delete_memory(memory_id, user_id)
+        row=self.db.conn.execute('SELECT * FROM memories WHERE memory_id=? AND user_id=? AND is_deleted=0',(memory_id,user_id)).fetchone()
+        if not row:
+            return False
+        if row['memory_type']=='task_state':
+            raise ValueError('任务进度请通过取消任务维护。')
+        from src.platform.context import invalidate
+        from src.platform.registry import stamp
+        with self.db._transaction() as conn:
+            conn.execute("UPDATE memories SET is_deleted=1,content='',tags='[]' WHERE memory_id=? AND user_id=?",(memory_id,user_id))
+            conn.execute('DELETE FROM memory_topics WHERE memory_id=?',(memory_id,))
+            invalidate(self.db,user_id,row['company_id'])
+            conn.execute('INSERT INTO memory_history(memory_id,user_id,company_id,action,at) VALUES (?,?,?,?,?)',
+                (memory_id,user_id,row['company_id'],'delete',stamp()))
+        return True
 
     def list_memories(self, user_id: str, company_id: Optional[str] = None) -> List[Memory]:
         return self.retrieve_memories(user_id, company_id)

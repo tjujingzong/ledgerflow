@@ -11,7 +11,7 @@
 | 规则知识管理 | 导入、查找、更新、启停，企业/日期/版本选择；引用名称版本；未知规则无法判定 | `src/knowledge/`；规则页；`test_rule_engine.py`、`test_management_api.py` |
 | 上下文管理 | 40000字符预算、旧轮次移除、结果裁剪标识；任务/企业/账期固定保留；当前数据重查 | `src/core/context.py`、`agent_loop.py`；模型输入快照 |
 | 工具执行 | 字段/参数/作用域/权限；Decimal；预览指纹；事务保存回读；幂等与失败回滚 | `src/orchestration/task_service.py`、`src/tools/`；事务/冲突回归 |
-| 过程可检查 | 计划和阶段、完整工具参数/结果、所选规则/记忆、实际模型输入可展开；密钥排除 | 执行轨迹页；`competition2-live-final.json` |
+| 过程可检查 | 计划和阶段、完整工具参数/结果、所选规则/记忆、实际模型输入可展开；密钥排除 | 执行轨迹页；`tests/artifacts/semifinal-live.json` |
 | 自然表达 | 结果先行、只追问缺失项、不虚报保存；即时状态与SSE增量正文；Markdown净化渲染 | `agent_loop.py`、`static/`；浏览器记录与MP4 |
 
 ## 官网四项加分方向
@@ -21,7 +21,7 @@
 | 长对话摘要，保留关键信息和待办 | 使用结构化任务摘要：企业、账期、目标、票号、最新更正、缺少项、完整待办与优先级，独立持久化；历史超预算移除仍保留 | 采用任务检查点摘要，不额外实现对全部闲聊的自由文本摘要；不宣称任意长文本无损记忆 |
 | 更正记忆、更新规则、切换企业、修改数据后正确处理 | 记忆CRUD隔离；规则按范围与版本；确认时重验记录与规则哈希；恢复重读当前缺口 | 对应 `test_conversation_workflow.py`、`test_task_service.py`、真实API及浏览器证据 |
 | 超时/重启恢复，先查结果避免重复保存 | 检查点和业务凭据落SQLite；重建应用恢复；保存/回读/凭据同事务；完成操作回放；回答服务异常保留实际保存回执 | 本地同步工具，没有远程付款等不确定提交；故障注入验证事务失败，有限重试只作用于模型请求，不宣称分布式exactly-once |
-| 对比记忆/检索/输入方式对正确率、耗时和调用费用的影响 | `benchmark_context.py`真实API对比最近窗口、全历史、按作用域选择检查点/规则/回读；保存输入、答案、预期、耗时与API token | 4用例×3策略，单次小样本；token作为费用依据，供应商费率未提供，未编造人民币账单或统计显著结论 |
+| 对比记忆/检索/输入方式对正确率、耗时和调用费用的影响 | `tests/artifacts/context-benchmark.json`保留历史上下文实验；`scripts/benchmark_semifinal.py`用同模型、同初始数据对比初赛/复赛批量完成率、耗时与调用记录 | 小样本；token作为费用依据，供应商费率未提供，未编造人民币账单或统计显著结论 |
 
 四项均提供对应实现或实验材料；其中摘要采用结构化形式，恢复范围为单进程本地数据库，费用以token用量记录。评审可据此判断加分程度，不以“全部完成”替代这些边界。
 
@@ -31,7 +31,7 @@
 | --- | --- |
 | 可运行财税 Agent Harness | `server.py`、`src/`、`templates/`、`static/`、`assets/` |
 | 源码 环境 启动说明 | 完整生产路径与测试；`requirements.txt`、`requirements-lock.txt`、`.env.example`；`docs/STARTUP.md` |
-| 简要设计说明 | `docs/作品说明与设计说明.pdf` 共3页；Markdown源稿；详细设计 `docs/DESIGN.md` |
+| 简要设计说明 | `作品使用说明.md`、`自主创新说明.md`；复赛架构与详细设计见 `docs/SEMIFINAL_ARCHITECTURE.md`、`docs/DESIGN.md` |
 | 操作入口和记录 | 本地网页5002；API路由见 `server.py`；台账、任务、规则、记忆和执行轨迹页面 |
 | 展示真实保存与自然回复的Demo | `deliverables/LedgerFlow-demo.mp4`，253.874秒，H.264/AAC、1080p，中文旁白及字幕；独立SRT及视频验证JSON |
 

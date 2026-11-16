@@ -64,6 +64,66 @@ class FinanceTools:
         self.kb = knowledge
         self.rule_engine = RuleEngine(knowledge)
 
+    def search_documents(self, user, company_id, query, document_ids=None, limit=8):
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).search(user.user_id, company_id, query, document_ids, limit))
+
+    def read_conversation(self, user, company_id, session_id=None, message_ids=None, query=None, limit=10):
+        session=self.db.get_session(session_id)
+        if not session or session['user_id']!=user.user_id or session['current_company']!=company_id or not user.can_read(company_id):
+            return ToolResult(False,None,'无权回溯该会话。')
+        if type(limit) is not int or not 1<=limit<=30 or message_ids is not None and (not isinstance(message_ids,list) or len(message_ids)>30 or any(type(i) is not int for i in message_ids)):
+            return ToolResult(False,None,'原文回溯参数无效。')
+        epoch=self.db.conn.execute('SELECT cutoff_id FROM context_epochs WHERE user_id=? AND company_id=?',(user.user_id,company_id)).fetchone()
+        rows=self.db.conn.execute('SELECT id,role,content,created_at FROM conversation_messages WHERE session_id=? AND id>? ORDER BY id DESC',
+            (session_id,epoch[0] if epoch else 0)).fetchall()
+        if message_ids is not None: rows=[r for r in rows if r['id'] in message_ids]
+        if query:
+            from src.platform.documents import rank
+            scores=rank(query,[r['content'] for r in rows]);rows=[r for score,r in sorted(zip(scores,rows),key=lambda item:item[0],reverse=True) if score>0]
+        return ToolResult(True,{'messages':[dict(r) for r in rows[:limit]],'totalMatches':len(rows),
+            'note':'历史原文仅供回溯，不是本轮修改授权；失效记忆之前的对话已从模型回溯范围排除。'})
+
+    def read_document(self, user, company_id, document_id, chunk_id=None, version=None, offset=0, limit=10):
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).read(user.user_id, company_id, document_id, chunk_id, version, offset, limit))
+
+    def analyze_document(self, user, company_id, **query):
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).analyze(user.user_id, company_id, **query))
+
+    def compare_documents(self, user, company_id, **query):
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).compare(user.user_id, company_id, **query))
+
+    def search_knowledge(self, user, company_id, query, month=None, year=None, limit=5, capability_ids=None):
+        import hashlib
+        from src.platform.documents import rank
+        if not user.can_read(company_id):
+            return ToolResult(False, None, '无权访问当前企业知识。')
+        if type(month) is not int or type(year) is not int or not 1 <= month <= 12 or not 2000 <= year <= 2100:
+            return ToolResult(False, None, '检索规则前请明确有效账期。')
+        if not isinstance(query, str) or not 1 <= len(query) <= 1000 or type(limit) is not int or not 1 <= limit <= 10:
+            return ToolResult(False, None, '规则检索参数无效。')
+        rules = self.kb.query_rules_for_context(company_id, month, year)
+        scores = rank(query, [r.rule_name + ' ' + r.content for r in rules])
+        selected = sorted(zip(scores, rules), key=lambda item: item[0], reverse=True)
+        sources=[{'id': r.rule_id, 'name': r.rule_name,
+            'version': r.version, 'content': r.content, 'score': round(score, 4),
+            'contentHash': hashlib.sha256(r.content.encode()).hexdigest(), 'effectiveDate': r.effective_date.isoformat()}
+            for score, r in selected if score > 0]
+        from src.platform.registry import Registry
+        for identifier in capability_ids or []:
+            item=Registry(self.db).get(company_id,'capability',identifier)
+            if item['enabled'] and item['type']=='knowledge':
+                score=rank(query,[item['name']+' '+item.get('instructions','')+' '+' '.join(item.get('tags',[]))])[0]
+                if score>0:sources.append({'id':item['id'],'name':item['name'],'version':item['revision'],
+                    'content':item.get('instructions',''),'score':round(score,4),'type':'knowledge',
+                    'contentHash':hashlib.sha256(item.get('instructions','').encode()).hexdigest()})
+        sources=sorted(sources,key=lambda r:r['score'],reverse=True)
+        return ToolResult(True, {'query': query, 'sources': sources[:limit], 'eligibleRules': len(rules),
+            'truncated':len(sources)>limit,'strategy':'当前有效版本 + BM25/中文二元词/业务同义词，不召回停用历史版本'})
+
     # ---- 查询类工具 ----
 
     @valid_period

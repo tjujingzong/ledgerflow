@@ -147,15 +147,17 @@ def test_sse_auth_events_persistence_and_session_lock(finance, monkeypatch):
     assert client.post('/api/chat/stream', json={'session_id': sid, 'message': '再次查询'}).status_code == 200
 
 
-def test_disconnect_releases_lock_and_preserves_audit(finance, monkeypatch):
+def test_disconnect_keeps_run_then_releases_lock_and_preserves_audit(finance, monkeypatch):
     import server
     waiting = threading.Event()
+    release = threading.Event()
     class WaitingLLM:
         def __init__(self, config): pass
         async def stream_assistant_response(self, *args):
             waiting.set()
-            await asyncio.Event().wait()
-            yield {}
+            while not release.is_set():
+                await asyncio.sleep(.01)
+            yield {'type':'response','response':{'content':'任务已完成'}}
     monkeypatch.setattr(server, 'LLMClient', WaitingLLM)
     client = server.create_app(finance[0]).test_client()
     sid = client.post('/api/chat/start', json={'user_id': 'U001', 'company_id': 'C001'}).json['sessionId']
@@ -164,9 +166,12 @@ def test_disconnect_releases_lock_and_preserves_audit(finance, monkeypatch):
     busy = client.post('/api/chat/stream', json={'session_id': sid, 'message': '重复提交'})
     assert busy.status_code == 409
     response.close()
+    # A disconnected viewer does not cancel or restart the original work.
+    assert client.post('/api/chat/stream',json={'session_id':sid,'message':'断线后重复请求'}).status_code==409
+    release.set()
     for _ in range(100):
         records = client.get('/api/records').json
         if records:
             break
         time.sleep(.01)
-    assert records and records[0]['stages'][-1]['status'] == 'failed'
+    assert records and records[0]['stages'][-1]['status'] == 'completed'

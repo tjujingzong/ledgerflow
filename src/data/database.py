@@ -183,6 +183,8 @@ class Database:
                 ON memories(user_id,ifnull(company_id,'')) WHERE memory_type='task_state' AND is_deleted=0""")
 
         self.conn.commit()
+        from src.platform.schema import initialize
+        initialize(self.conn)
 
     @contextmanager
     def _transaction(self):

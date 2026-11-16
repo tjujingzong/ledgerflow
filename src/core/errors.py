@@ -1,0 +1,7 @@
+"""Public, credential-free domain errors shared by platform services."""
+
+
+class TaskError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status

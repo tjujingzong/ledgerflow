@@ -17,19 +17,23 @@ def main():
     final=out/'final';final.mkdir(exist_ok=True)
     archive=final/'赛题二ai冲冲冲.zip'
     files=[]
-    for name in ['server.py','main.py','app.py','demo_agent.py','README.md','00_评审入口.md',
+    for name in ['server.py','README.md','00_评审入口.md','作品使用说明.md','自主创新说明.md',
                  '.gitignore','.gitattributes','requirements.txt','requirements-lock.txt',
                  'requirements-dev.txt','requirements-ui.txt','requirements-video.txt','pytest.ini','.env.example',
                  'start_web.bat','run.bat','run.sh','data/README.md']:
         files.append(ROOT/name)
     for directory in ['src','static','templates','assets','scripts','docs']:
-        files.extend(p for p in (ROOT/directory).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
+        files.extend(p for p in (ROOT/directory).rglob('*') if p.is_file()
+                     and '__pycache__' not in p.parts
+                     and 'archive' not in p.parts)
     files.extend(p for p in (ROOT/'tests').glob('*.py'))
-    selected=['competition2-live-final.json','competition2-browser-final.json','clean-install-report.json',
+    selected=['semifinal-live.json','semifinal-browser.json','semifinal-comparison-before.json',
+              'semifinal-comparison-after.json','clean-install-report.json',
               'regression-final.txt','browser-chat-report.json','unslop-ui-report.json',
               'final-task-preview-desktop.png','final-task-preview-mobile.png','final-saved-ledger.png',
               'final-model-input.png','final-memory-edit.png','context-benchmark.json',
-              'provider-failure-example.json','README.md']
+              'provider-failure-example.json','README.md','semifinal-comparison-before.json',
+              'semifinal-comparison-after.json','semifinal-live.json','semifinal-browser.json']
     files.extend(ROOT/'tests/artifacts'/name for name in selected)
     clean=ROOT/'tests/artifacts/submission-clean-verification.json'
     if clean.exists():
@@ -49,10 +53,10 @@ def main():
         data=path.read_bytes()
         assert not secret or secret not in data,f'Credential detected in {relative}'
         manifest.append({'path':relative,'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()})
-    report=json.loads((ROOT/'tests/artifacts/competition2-live-final.json').read_text(encoding='utf-8'))
-    browser=json.loads((ROOT/'tests/artifacts/competition2-browser-final.json').read_text(encoding='utf-8'))
+    report=json.loads((ROOT/'tests/artifacts/semifinal-live.json').read_text(encoding='utf-8'))
+    browser=json.loads((ROOT/'tests/artifacts/semifinal-browser.json').read_text(encoding='utf-8'))
     video=json.loads((out/'video-verification.json').read_text(encoding='utf-8'))
-    assert report['passed'] and browser['passed'] and video['passed'] and video['seconds']<300
+    assert report['passed'] and len(report['turns']) >= 10 and browser['passed'] and video['passed'] and video['seconds']<300
     assert video['sha256']==hashlib.sha256((out/'LedgerFlow-demo.mp4').read_bytes()).hexdigest()
     benchmark=json.loads((ROOT/'tests/artifacts/context-benchmark.json').read_text(encoding='utf-8'))
     assert benchmark['passed']
@@ -67,8 +71,6 @@ def main():
     shutil.copy2(out/'LedgerFlow-demo.mp4',final_video)
     assert final_video.stat().st_size<500_000_000
     assert hashlib.sha256(final_video.read_bytes()).hexdigest()==video['sha256']
-    # Keep the historic path current for existing documentation and automation.
-    shutil.copy2(archive,out/'LedgerFlow-competition2.zip')
     info={'file':archive.name,'files':len(files)+1,'bytes':archive.stat().st_size,
           'sha256':hashlib.sha256(archive.read_bytes()).hexdigest(),'credentialScan':'passed',
           'liveTurns':len(report['turns']),'demoSeconds':video['seconds'],
@@ -80,8 +82,8 @@ def main():
         '初赛提交入口1：上传 赛题二ai冲冲冲.mp4\n'
         '初赛提交入口2：上传 赛题二ai冲冲冲.zip\n\n'
         '两个文件均低于500MB，视频约4分14秒，含中文解说和字幕。\n'
-        'ZIP含源码、环境、启动指南、三页设计说明、原始材料、验收证据及同一视频。\n'
-        'ZIP解压后先读 LedgerFlow/00_评审入口.md。\n'
+        'ZIP含源码、环境、启动指南、复赛设计与创新说明、原始材料、验收证据及同一视频。\n'
+        'ZIP解压后先读 LedgerFlow/作品使用说明.md 和 LedgerFlow/自主创新说明.md。\n'
         '启动需由评审填写自己的API；真实密钥和日常数据库不随包提交。\n\n'
         +json.dumps(info,ensure_ascii=False,indent=2)+'\n',encoding='utf-8-sig')
     print(json.dumps(info,ensure_ascii=False,indent=2))
