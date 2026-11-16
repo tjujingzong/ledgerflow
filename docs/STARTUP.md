@@ -119,4 +119,4 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 | `assets/` | 主办方原始三个文件，字节未修改 |
 | `tests/artifacts/` | 最终关键记录和验收报告 |
 | `../提交材料/` | 最终 ZIP、MP4、字幕、校验清单和提交说明 |
-| `../MANIFEST.json` | 解压顶层的文件大小与 SHA256 清单 |
+| `MANIFEST.json` | ZIP 顶层的文件大小与 SHA256 清单；解压后位于 ZIP 根目录 |
