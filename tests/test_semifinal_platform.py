@@ -170,6 +170,80 @@ def test_file_query_does_not_invent_period_and_readonly_agent_cannot_write(env):
     with pytest.raises(TaskError):flow.apply({'intent':'change','goal':'修改','invoice_id':'F002','field':'purpose','value':'办公'},'修改')
 
 
+def test_cross_file_plan_accepts_null_optional_defaults_and_keeps_exact_differences(env):
+    _,cfg,db=env;docs=Documents(db)
+    left=docs.upload('U001','C001','工资.xlsx',excel(DATA))
+    right=docs.upload('U001','C001','回单.xlsx',excel([
+        ['员工','部门','实发'],['张三','研发','1000.10'],['李四','研发','1990.20'],['赵六','财务','10.00']]))
+    arguments={'left_id':left['id'],'right_id':right['id'],'key_columns':['员工'],
+        'value_column':'实发','left_table':'工资','right_table':'工资','limit':None,'tolerance':None}
+    flow=ConversationWorkflow(db,MemoryManager(db,cfg),'U001','C001','s','null-comparison',None,None)
+    plan={'intent':'query','goal':'核对工资与回单差额','queries':[{'name':'compare_documents','arguments':arguments}]}
+    validate_plan(plan,flow.tasks.tools,'核对工资与回单差额')
+    assert flow.apply(plan,'核对工资与回单差额')['status']=='completed'
+    assert len(flow.actions)==1 and not flow.actions[0]['error']
+    result=flow.actions[0]['data']
+    assert result['tolerance']=='0.00'
+    assert result['counts']=={'equal':1,'different':1,'only_left':1,'only_right':1}
+    assert next(row for row in result['differences'] if row['key']['员工']=='李四')['delta']=='-10.00'
+    assert docs.get('U001','C001',left['id'])[0]['version']==1
+
+
+@pytest.mark.parametrize('tool,arguments,expected',[
+    ('search_documents',{'query':'工资','document_ids':None,'limit':None},'results'),
+    ('read_document',{'chunk_id':None,'version':None,'offset':None,'limit':None},'chunks'),
+    ('analyze_document',{'operation':'sum','value_column':'实发','order':None,'limit':None,'include_summary_rows':None},'value'),
+    ('analyze_finance',{'dataset':'bank','operation':'summary','bank_direction':'expense',
+                        'filters':None,'order':None,'limit':None,'include_ties':None},'summary'),
+])
+def test_read_tools_normalize_optional_nulls_in_plan_and_direct_execution(env,tool,arguments,expected):
+    _,cfg,db=env
+    meta=Documents(db).upload('U001','C001','工资.xlsx',excel(DATA))
+    if tool in {'read_document','analyze_document'}:arguments={**arguments,'document_id':meta['id']}
+    flow=ConversationWorkflow(db,MemoryManager(db,cfg),'U001','C001','s','null-'+tool,9,2026)
+    plan={'intent':'query','goal':'查询','queries':[{'name':tool,'arguments':dict(arguments)}]}
+    validate_plan(plan,flow.tasks.tools,'查询')
+    assert all(value is not None for value in plan['queries'][0]['arguments'].values())
+    result=flow.read(tool,arguments)
+    assert expected in result
+    if tool=='analyze_document':assert result['value']=='5000.50'
+
+
+def test_optional_null_normalization_preserves_required_invalid_and_nested_values(env):
+    from src.platform.tool_definitions import normalize_read_arguments
+    original={'left_id':'left','right_id':'right','key_columns':['员工'],'value_column':None,
+              'limit':False,'tolerance':'-0.01','unknown':None}
+    assert normalize_read_arguments('compare_documents',original)==original
+    query={'document_id':'doc','filters':[{'field':'实发','op':'empty','value':None}],
+           'include_summary_rows':False,'limit':0}
+    assert normalize_read_arguments('analyze_document',query)==query
+    _,cfg,db=env
+    meta=Documents(db).upload('U001','C001','工资.xlsx',excel(DATA))
+    flow=ConversationWorkflow(db,MemoryManager(db,cfg),'U001','C001','s','invalid-limit',9,2026)
+    with pytest.raises(TaskError):
+        flow.read('analyze_document',{'document_id':meta['id'],'limit':0})
+
+
+def test_conversation_label_cannot_discard_model_selected_document_evidence(env):
+    _,cfg,db=env
+    document=Document();document.add_paragraph('2026年9月报销申请必须于9月20日前提交，财务于25日复核。')
+    content=BytesIO();document.save(content)
+    meta=Documents(db).upload('U001','C001','报销操作说明.docx',content.getvalue())
+    flow=ConversationWorkflow(db,MemoryManager(db,cfg),'U001','C001','s','source-read',9,2026)
+    plan={'intent':'conversation','goal':'查询报销最晚提交日期及来源位置','queries':[
+        {'name':'search_documents','arguments':{'query':'9月报销申请最晚提交日期','document_ids':[meta['id']]}}]}
+    validate_plan(plan,flow.tasks.tools,'报销申请最晚哪天提交？')
+    assert plan['intent']=='query'
+    assert flow.apply(plan,'报销申请最晚哪天提交？')['status']=='completed'
+    source=flow.actions[0]['data']['results'][0]
+    assert '9月20日前提交' in source['text'] and source['locator']['paragraph']==1
+    assert source['documentId']==meta['id']
+    conversation={'intent':'conversation','goal':'问候','queries':[]}
+    assert validate_plan(conversation,flow.tasks.tools,'你好')['intent']=='conversation'
+    change={'intent':'change','goal':'补充用途','queries':plan['queries']}
+    assert validate_plan(change,flow.tasks.tools,'补充用途')['intent']=='change' and change['queries']==[]
+
+
 def test_durable_request_replay_and_reconnect_do_not_repeat_calls(env,monkeypatch):
     client,cfg,db=env
     calls=[]

@@ -45,6 +45,6 @@ node --check static/platform.js
 - 环境与启动：`requirements.txt`、`requirements-lock.txt`、`.env.example`、`作品使用说明.md`、`docs/STARTUP.md`。
 - 设计与创新：`自主创新说明.md`、`docs/SEMIFINAL_ARCHITECTURE.md`、本文。
 - 入口与记录：网页 `http://127.0.0.1:5002/`、任务/规则/记忆/资料/轨迹页面及 API。
-- Demo：`deliverables/LedgerFlow-demo.mp4`、`deliverables/LedgerFlow-demo.srt`、`deliverables/video-verification.json`。
+- Demo：项目上级 `提交材料/赛题二ai冲冲冲.mp4`；字幕和视频校验文件在 `提交材料/辅助材料/`。ZIP 解压后保持相同的媒体路径，与 `LedgerFlow/` 源码分开。
 
 `scripts/package_submission.py` 只收集白名单文件，并在压缩包中写入 `MANIFEST.json`。`scripts/verify_submission.py --integrity-only` 检查路径穿越、数据库/密钥泄漏、SHA-256、官方原始资料字节、视频校验和 500MB 限制。

@@ -1,43 +1,37 @@
 # 验证与模型输入对比
 
-日期：2026年11月9日。模型：已配置兼容服务的 `deepseek-v4-flash`。所有真实模型测试使用本机API配置；提交证据中不保存密钥。测试在临时账套进行，不修改日常数据。
+所有真实模型测试使用本机 API 配置和临时账套，不修改日常数据；报告不保存密钥。
 
-## 功能验证
+## 当前复赛验收
 
 | 验证层 | 范围 | 证据 |
 | --- | --- | --- |
-| 程序回归 | 75项，含平台注册、文件版本、批次事务、权限、规则、任务恢复、故障回滚、重复防护、SSE与输入预算 | `tests/artifacts/regression-final.txt` |
-| 真实API | 11轮复赛场景，含工资表、跨文件、Word 来源、批次预览/修订/确认、只读协作、长上下文和越权拒绝 | `tests/artifacts/semifinal-live.json` |
-| 浏览器 | 页面实际操作、移动端布局、Agent/Skill/知识/文件/规则/记忆管理、逐次输入与工具记录、无横向溢出 | `tests/artifacts/semifinal-browser.json`、截图 |
-| 清洁安装 | 原始运行依赖安装、HTTP页面/API、模型连接；最终ZIP另以固定版本解压安装并跑完整链路 | `clean-install-report.json`、`submission-clean-verification.json` |
-| 视频 | 253.874秒、1920×1080、H.264/AAC、完整解码、字幕/章节、真实录制业务断言 | `deliverables/video-verification.json` |
+| 程序回归 | 82 项，含平台注册、文件版本、批次事务、权限、规则、任务恢复、故障回滚、重复防护、SSE、输入预算、模型可选空参数与文件查询证据 | `tests/artifacts/regression-final.txt` |
+| 真实 API | 工资表分组、跨文件核对、Word 来源、批次预览/修订/确认、只读协作、长上下文和越权拒绝 | `tests/artifacts/semifinal-live.json` |
+| 浏览器 | Agent/Skill 创建与版本历史、文件上传与来源、文件版本更新、会话切换和 390px 移动端布局 | `tests/artifacts/semifinal-browser.json` |
+| 同模型对照 | 初赛 4/12 条件通过，复赛 12/12 条件通过；同模型、同初始账套、同批量任务 | `tests/artifacts/semifinal-comparison-before.json`、`semifinal-comparison-after.json` |
+| 清洁安装 | 从提交 ZIP 解压、新建环境、固定依赖安装、回归、HTTP 启动和真实 API 验收 | `tests/artifacts/submission-clean-verification.json` |
+| 视频 | 253.874 秒、1920×1080、H.264/AAC、完整解码和字幕校验 | 项目上级 `提交材料/辅助材料/video-verification.json` |
 
-`submission-clean-verification.json`记录的是重建最终包前、生产运行代码及依赖相同的候选包SHA；验收报告本身会随后加入ZIP，最终包哈希见包外`submission-manifest.json`。报告另保留已验收生产代码、依赖、原始资产与测试源码的哈希，最终完整性检查比对这些内容一致。逐文件内容可用`MANIFEST.json`核对，避免把候选包哈希误当成最终包哈希。
+## 对照实验
 
-另保留 `tests/artifacts/provider-failure-example.json`：交付前一次独立真实API诊断中，回答阶段服务繁忙，程序返回`success=false`和明确失败说明，没有声称新保存成功。这是故障样例，不计入最终16轮通过报告；模型服务可用性不由本地程序保证。
+`scripts/benchmark_semifinal.py` 使用同一个兼容模型、同一批初始账套和两类批量任务，对比初赛 Harness 与复赛 Harness 的预览完整性、确认前不写库、事务保存、取消项保持和重复确认回放，共 12 个条件。当前复赛报告为 12/12，通过条件和每轮实际响应都保存在 `tests/artifacts/semifinal-comparison-after.json`。
 
-## 输入方式对比
+输入预算、任务检查点、规则版本、来源文件和实际执行结果都在执行记录中保留。费用只以模型返回的 token 用量为依据；未获得供应商计费价格，因此不虚构人民币成本或统计显著性。
 
-目的：检验长对话后，任务更正、有效规则、企业边界与当前回读信息是否仍能被正确使用。历史上下文实验报告 `tests/artifacts/context-benchmark.json` 保留了真实API对比；当前复赛对照由 `scripts/benchmark_semifinal.py` 以同模型、同初始账套和同批量任务复现，不冒充生产流量。
+## 复现与提交包
 
-四个用例：恢复最新更正的F009用途；甲企业800元发票按2.0每张必填；乙企业刚好1000元按R003判定；以当前回读替代历史“未保存”结论。每个用例插入40条无关历史，比较最近6条、全历史、按作用域选择的检查点/规则/回读。每策略每用例仅1次，轮换策略调用顺序，温度0，输出上限180 token，结果全部保留。
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe tests/semifinal_live_acceptance.py
+.venv\Scripts\python.exe scripts/package_submission.py
+.venv\Scripts\python.exe scripts/verify_submission.py
+.venv\Scripts\python.exe scripts/package_submission.py
+.venv\Scripts\python.exe scripts/verify_submission.py --integrity-only
+```
 
-| 输入策略 | 答对 | 输入token合计 | 输出token合计 | 平均墙钟秒 |
-| --- | --- | --- | --- | --- |
-| 最近窗口 recent_window | 0/4 | 2546 | 605 | 7.239 |
-| 全历史 full_history | 4/4 | 5107 | 601 | 7.112 |
-| 分层上下文 scoped_checkpoint | 4/4 | 1665 | 81 | 3.800 |
+`scripts/package_submission.py` 使用白名单，从源码、当前验收证据和项目上级 `提交材料/` 的演示素材生成 ZIP；`scripts/verify_submission.py` 检查 SHA-256、路径穿越、密钥/数据库泄漏、官方原始资产、视频和 500MB 限制。ZIP 解压后 `LedgerFlow/` 为源码、`提交材料/` 为视频及辅助材料；源码目录本身不保存媒体和中间录屏。全新安装报告生成后需再次打包，最终完整性检查会验证包内运行文件与已实测版本一致。
 
-本轮分层输入比全历史少3442个输入token，约67.4%。最近窗口因所需事实已在窗口外而正确返回信息不足，但未完成业务问题，因此按“目标字段全部匹配”记0分；这不表示它产生了4次错误保存。分层上下文包含完成该用例所需的权威信息，信息选择由预设夹具给出，不是另一次检索器学习实验。
+全新安装报告中的 `testedCandidateSha256` 对应实测候选 ZIP；加入新报告后，最终 ZIP 哈希会变化，以包外 `提交材料/辅助材料/submission-manifest.json` 为准。`testedRuntimeSha256` 绑定源码、依赖、启动/打包脚本和测试文件，最终完整性报告确认这些文件未在验收后改变。
 
-API返回的usage是用量依据，原始字段随报告保留。未获得供应商结算价格与缓存折扣信息，因此不提供人民币金额。若输入单价为P_in、输出单价为P_out（每百万token），未计缓存折扣的费用为 `(input_tokens × P_in + output_tokens × P_out) / 1000000`。实际账单以服务商为准。
-
-耗时含网络、缓存、排队与可能的有限重试，本实验不足以证明稳定加速；4个用例也不足以推断总体正确率、统计显著差异或所有模型的表现。对比用于说明为什么不能只截取最近聊天、为什么要分开保存任务和规则。完整Harness正确性由独立业务验收与故障回归验证，不能由这张小表替代。
-
-复赛对照复现：配置自己的API后运行 `.venv\Scripts\python.exe scripts/benchmark_semifinal.py --project . --report tests/artifacts/semifinal-comparison-after.json`。结果保留每次实际输入、答案、预期、耗时、调用和条件判定；不同时间及模型的数值可能变化。
-
-## 最终提交包检查
-
-运行 `scripts/package_submission.py` 生成两个上传文件；运行 `scripts/verify_submission.py` 从ZIP解压、新建环境、安装固定运行依赖与pytest，检查页面/API，运行回归与复赛真实模型验收。凭据仅传入子进程环境。报告写回后重新打包，再用 `--integrity-only` 检查最终包逐文件哈希、原始数据、视频、秘密排除及500MB限制。
-
-不把回归中的模型替身测试冒充真实API，也不将演示旁白当作业务执行证据。视频剪去等待并延长关键结果阅读时间，保存行为和记录来自真实浏览器操作，制作说明见`deliverables/DEMO.md`。
+`provider-failure-example.json` 是保留的真实 API 故障样本，不计入通过轮次；其用途是展示服务异常时的明确失败反馈。不把回归中的模型替身当作真实 API 验收，视频旁白也不替代业务执行记录。

@@ -1,6 +1,6 @@
 /* LedgerFlow · financial review desk
  * Design audit follows unslop by Damir Sokolovsky (@heydamir), CC BY 4.0.
- * See docs/unslop-ui-audit.md for direction and attribution.
+ * The interface follows the product design documented in docs/DESIGN.md.
  */
 :root {
   --paper:#f6f7f8; --paper-deep:#eff1f2; --surface:#fff; --ink:#20282b;

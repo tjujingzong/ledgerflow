@@ -2,7 +2,7 @@
 
 财税 Agent Harness 工作台。围绕一个真实任务完成查询、追问、补充、更正、预览、确认保存和回读核验，任务跨对话和服务重启保留。
 
-参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二。评审请从 `作品使用说明.md` 开始，再看 `自主创新说明.md`；完整启动验收见 `docs/STARTUP.md`，复赛架构与官方要求对照见 `docs/SEMIFINAL_ARCHITECTURE.md`、`docs/SEMIFINAL_AUDIT.md`。最终上传文件由打包脚本生成于 `deliverables/final/`，分别为 `赛题二ai冲冲冲.mp4` 和 `赛题二ai冲冲冲.zip`。
+参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二。评审请从 `作品使用说明.md` 开始，再看 `自主创新说明.md`；完整启动验收见 `docs/STARTUP.md`，复赛架构与官方要求对照见 `docs/SEMIFINAL_ARCHITECTURE.md`、`docs/SEMIFINAL_AUDIT.md`。最终上传文件由打包脚本生成到项目上级的 `提交材料/`，分别为 `赛题二ai冲冲冲.mp4` 和 `赛题二ai冲冲冲.zip`。
 
 ## 启动
 
@@ -33,7 +33,7 @@ Copy-Item .env.example .env
 5. 台账可以修改用途、备注；记忆页可查看、更正、删除偏好和企业上下文。规则页可新增导入、修改版本、启用/停用。
 6. 执行轨迹展开每个阶段、工具参数与完整结果，以及逐次模型请求中的提示、规则、记忆和输入预算。
 
-演示视频：`deliverables/LedgerFlow-demo.mp4`，1080p，约 4 分 14 秒。包含中文合成旁白、烧录字幕、可切换的中文字幕轨和章节导航，独立字幕见 `deliverables/LedgerFlow-demo.srt`。视频重新调用真实 API 在临时账套执行，剪去模型等待并延长关键结果的阅读时间；不会修改日常演示账套。开发工作区保留历史无旁白 WebM，最终提交包只提供新版 MP4。
+演示视频在项目上级 `提交材料/赛题二ai冲冲冲.mp4`，1080p，约 4 分 14 秒。包含中文合成旁白、烧录字幕、可切换的中文字幕轨和章节导航；独立字幕与视频校验文件在 `提交材料/辅助材料/`。视频录制时调用真实 API 在临时账套执行，剪去模型等待并延长关键结果的阅读时间；不会修改日常演示账套。
 
 ## 任务与技术边界
 
@@ -54,20 +54,22 @@ Copy-Item .env.example .env
 .venv\Scripts\python.exe -m pytest -q
 # 真实模型完整业务验收，使用临时数据库
 .venv\Scripts\python.exe tests/semifinal_live_acceptance.py
-# 在全新虚拟环境安装运行依赖、启动并调用真实 API
-.venv\Scripts\python.exe tests/clean_install_smoke.py
-# 浏览器、移动端及真实录屏（需要额外安装）
+# 浏览器配置、文件、会话与移动端验收（需要额外安装）
 .venv\Scripts\python.exe -m pip install -r requirements-ui.txt
 .venv\Scripts\python.exe -m playwright install chromium
 .venv\Scripts\python.exe tests/semifinal_browser_smoke.py
-# 重新制作中文解说 MP4（还需系统安装 FFmpeg / FFprobe）
-.venv\Scripts\python.exe -m pip install -r requirements-video.txt
-.venv\Scripts\python.exe scripts/produce_demo.py all
+# 重新生成提交包与校验清单（输出到项目上级的“提交材料”）
+.venv\Scripts\python.exe scripts/package_submission.py
+# 从 ZIP 全新安装、回归、HTTP 启动和真实 API 验收
+.venv\Scripts\python.exe scripts/verify_submission.py
+# 把新验收报告纳入 ZIP，再校验最终文件
+.venv\Scripts\python.exe scripts/package_submission.py
+.venv\Scripts\python.exe scripts/verify_submission.py --integrity-only
 ```
 
 API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出凭据。测试中期的失败报告不作为最终验收。复赛对照表见 `docs/SEMIFINAL_AUDIT.md`；设计取舍见 `docs/DESIGN.md`。
 
-视频制作细节、解说稿与分阶段复现命令见 `deliverables/DEMO.md`。普通启动不需要视频制作依赖。
+视频说明随最终材料保存在项目上级的 `提交材料/辅助材料/DEMO.md`；普通启动不需要视频制作依赖。
 
 ## 代码位置
 
@@ -80,5 +82,9 @@ API 测试读取本机 `.env`；结果会写入 `tests/artifacts/`，不输出�
 | `src/core/context.py` | 预算与模型输入快照 |
 | `src/tools/analytics.py` | 受约束的财务语义查询 |
 | `src/knowledge/`、`src/memory/` | 有效规则与独立记忆 |
+| `src/platform/` | 动态 Agent/Skill 配置、资料版本、跨文件分析、批次与持久化执行 |
+| `scripts/` | 同模型对照、提交打包与全新安装验收 |
 
-第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖。最终提交包采用白名单生成，排除 `.env`、虚拟环境、当前账套和历史归档；打包命令为 `python scripts/package_submission.py`。
+第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖。最终提交包采用白名单生成，排除 `.env`、虚拟环境、当前账套和历史归档；打包命令为 `python scripts/package_submission.py`，输出统一放在项目上级的 `提交材料/`。
+
+源码项目保留 `src/`、`static/`、`templates/`、`assets/`、`docs/`、`scripts/`、`tests/` 和正式入口。ZIP 解压后 `LedgerFlow/` 为源码、`提交材料/` 为视频和辅助材料，顶层 `MANIFEST.json` 记录所有文件的 SHA-256。

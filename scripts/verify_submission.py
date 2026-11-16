@@ -11,6 +11,8 @@ import zipfile
 import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
+SUBMISSION = ROOT.parent / '提交材料'
+SUPPORT = SUBMISSION / '辅助材料'
 sys.path.insert(0, str(ROOT))
 from src.config.settings import get_config
 
@@ -33,37 +35,41 @@ def main(args):
         for name in names:
             parts = Path(name).parts
             assert not Path(name).is_absolute() and '..' not in parts
-            assert name.startswith('LedgerFlow/')
+            assert name == 'MANIFEST.json' or name.startswith(('LedgerFlow/', '提交材料/'))
             assert not any(part in {'.env', '.git', '.venv', '__pycache__', 'node_modules', 'runtime'} for part in parts)
             assert not name.endswith(('.db', '.sqlite', '.log', '.pyc'))
             if cfg.model.api_key:
                 assert cfg.model.api_key.encode() not in z.read(name), 'Credential detected'
-        manifest = json.loads(z.read('LedgerFlow/MANIFEST.json'))
+        manifest = json.loads(z.read('MANIFEST.json'))
         # Bind the successful clean-install run to the production files, even
         # after the report itself and supporting docs are added to the ZIP.
-        runtime = {row['path']: row['sha256'] for row in manifest if (
-            row['path'].split('/')[0] in {'src', 'static', 'templates', 'assets'}
-            or row['path'] in {'server.py',
-                               'requirements.txt', 'requirements-lock.txt', 'pytest.ini'}
+        source_manifest = [dict(row, path=row['path'].removeprefix('LedgerFlow/'))
+                           for row in manifest if row['path'].startswith('LedgerFlow/')]
+        runtime = {row['path']: row['sha256'] for row in source_manifest if (
+            row['path'].split('/')[0] in {'src', 'static', 'templates', 'assets', 'scripts'}
+            or row['path'] in {'server.py', '.env.example', 'start_web.bat', 'run.bat', 'run.sh',
+                               'requirements.txt', 'requirements-lock.txt', 'requirements-dev.txt',
+                               'requirements-ui.txt', 'pytest.ini'}
             or row['path'].startswith('tests/') and row['path'].count('/') == 1)}
         report['testedRuntimeSha256'] = runtime
-        assert set(names) == {'LedgerFlow/MANIFEST.json'} | {'LedgerFlow/' + row['path'] for row in manifest}
+        assert set(names) == {'MANIFEST.json'} | {row['path'] for row in manifest}
         for row in manifest:
-            data = z.read('LedgerFlow/' + row['path'])
+            data = z.read(row['path'])
             assert len(data) == row['bytes'] and hashlib.sha256(data).hexdigest() == row['sha256']
         for name, digest in ASSETS.items():
             assert hashlib.sha256(z.read('LedgerFlow/assets/' + name)).hexdigest() == digest
         for required in ['server.py', '作品使用说明.md', '自主创新说明.md', '.env.example',
                          'requirements-lock.txt', 'docs/SEMIFINAL_ARCHITECTURE.md',
                          'docs/SEMIFINAL_AUDIT.md', 'docs/STARTUP.md', 'docs/REQUIREMENTS.md',
-                         'docs/EXPERIMENTS.md', 'deliverables/LedgerFlow-demo.mp4']:
+                         'docs/EXPERIMENTS.md']:
             assert 'LedgerFlow/' + required in names, required
-        video = z.read('LedgerFlow/deliverables/LedgerFlow-demo.mp4')
-        proof = json.loads(z.read('LedgerFlow/deliverables/video-verification.json'))
+        video = z.read('提交材料/赛题二ai冲冲冲.mp4')
+        proof = json.loads(z.read('提交材料/辅助材料/video-verification.json'))
         assert proof['sha256'] == hashlib.sha256(video).hexdigest()
         assert proof['passed'] and proof['seconds'] < 300
         clean_name = 'LedgerFlow/tests/artifacts/submission-clean-verification.json'
-        if args.integrity_only and clean_name in names:
+        if args.integrity_only:
+            assert clean_name in names, 'Missing clean-install acceptance report'
             clean = json.loads(z.read(clean_name))
             assert clean['passed'] and clean['cleanInstall'] and clean['realModelTurns'] >= 10
             assert clean['testedRuntimeSha256'] == runtime, 'Production files changed since clean-install acceptance'
@@ -108,6 +114,8 @@ def main(args):
                 smoke = run(['-c', "import server; c=server.app.test_client(); assert c.get('/').status_code==200; assert c.get('/api/init').status_code==200; assert c.get('/api/summary?user_id=U001&company_id=C001&month=9&year=2026').status_code==200; print('BOOT HTTP OK')"])
                 assert 'BOOT HTTP OK' in smoke
                 report.update(cleanInstall=True, boot=True, http=True, runtimeDependencies='requirements-lock.txt')
+                run(['scripts/package_submission.py'])
+                report['repackageFromExtractedSource'] = True
                 print('REAL MODEL semifinal platform acceptance', flush=True)
                 run(['tests/semifinal_live_acceptance.py'])
                 live = json.loads((project / 'tests/artifacts/semifinal-live.json').read_text(encoding='utf-8'))
@@ -120,13 +128,14 @@ def main(args):
                 (ROOT / 'tests/artifacts/regression-final.txt').write_text(regression, encoding='utf-8')
                 print('EXTRACTED REAL MODEL ACCEPTANCE PASSED', flush=True)
     report['passed'] = True
-    output = ROOT / ('deliverables/final-integrity.json' if args.integrity_only else 'tests/artifacts/submission-clean-verification.json')
+    SUPPORT.mkdir(parents=True, exist_ok=True)
+    output = SUPPORT / 'final-integrity.json' if args.integrity_only else ROOT / 'tests/artifacts/submission-clean-verification.json'
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
     print(json.dumps(report, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', default=str(ROOT / 'deliverables/final/赛题二ai冲冲冲.zip'))
+    parser.add_argument('--archive', default=str(SUBMISSION / '赛题二ai冲冲冲.zip'))
     parser.add_argument('--integrity-only', action='store_true')
     main(parser.parse_args())

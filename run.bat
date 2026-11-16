@@ -14,7 +14,7 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 echo.
 echo Web UI: .venv\Scripts\python.exe server.py
-echo LLM smoke test: set DEEPSEEK_API_KEY then run tests\live_agent_smoke.py
+echo LLM acceptance ^(reads .env^): .venv\Scripts\python.exe tests\semifinal_live_acceptance.py
 pause
 exit /b 0
 :no_python

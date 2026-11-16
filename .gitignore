@@ -30,14 +30,10 @@ tests/artifacts/*
 !tests/artifacts/regression-final.txt
 !tests/artifacts/semifinal-live.json
 !tests/artifacts/semifinal-browser.json
-!tests/artifacts/clean-install-report.json
-!tests/artifacts/browser-chat-report.json
-!tests/artifacts/unslop-ui-report.json
-!tests/artifacts/final-task-preview-desktop.png
-!tests/artifacts/final-task-preview-mobile.png
-!tests/artifacts/final-saved-ledger.png
-!tests/artifacts/final-model-input.png
-!tests/artifacts/final-memory-edit.png
+!tests/artifacts/semifinal-comparison-before.json
+!tests/artifacts/semifinal-comparison-after.json
+!tests/artifacts/submission-clean-verification.json
+!tests/artifacts/provider-failure-example.json
 *.db
 *.db-*
 *.sqlite
@@ -47,17 +43,8 @@ tests/artifacts/*
 *.log
 logs/
 
-# 可重新生成的提交压缩包与本机临时截图
-/deliverables/*.zip
-/deliverables/submission-manifest.json
-/deliverables/package-verification.json
-/deliverables/final/
-/deliverables/final-integrity.json
-/deliverables/archive/
-/docs/archive/
-!tests/artifacts/context-benchmark.json
-!tests/artifacts/submission-clean-verification.json
-!tests/artifacts/provider-failure-example.json
+# 提交媒体放在项目上级“提交材料”，不进入源代码仓库
+/提交材料/
 /artifacts-ledgerflow-*.png
 *.tmp
 *.bak

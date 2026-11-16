@@ -85,17 +85,15 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 # 初赛同模型同任务对照与复赛结果证据（已随包提供）
 .venv\Scripts\python.exe scripts/benchmark_semifinal.py --project . --report tests/artifacts/semifinal-comparison-after.json
 # 从提交ZIP解压、新建环境、装依赖、回归、启动、真实模型验收
-# 在源码工作区已生成 deliverables/final/ 后使用默认路径
+# 在项目上级“提交材料”中已生成 ZIP 后使用默认路径
 .venv\Scripts\python.exe scripts/verify_submission.py
 ```
 
-若在下载包解压后的目录复核，最后一条需加 `--archive "下载的赛题二ai冲冲冲.zip的完整路径"`；也可先运行 `scripts/package_submission.py` 在本目录重建包，再使用默认路径。普通评审体验只需启动网页，无需重新执行整套验收。
+若在下载包解压后的目录复核，最后一条需加 `--archive "下载的赛题二ai冲冲冲.zip的完整路径"`；也可先运行 `scripts/package_submission.py` 在项目上级 `提交材料/` 重建包，再使用默认路径。普通评审体验只需启动网页，无需重新执行整套验收。
 
-真实 API 验收读取本机配置，使用临时数据库，不修改默认账套。对比实验用预设合成输入衡量信息保留与规则筛选，不能把其结果当作业务总体正确率；费用以 API 返回的 token 用量表示，实际金额取决于供应商价格。故障与幂等保障另由回归测试验证。
+真实 API 验收读取本机配置，使用临时数据库，不修改默认账套。对比实验用两组固定批量任务衡量预览完整性、局部修订、事务保存及重复确认，不能把其结果当作业务总体正确率；费用以 API 返回的 token 用量表示，实际金额取决于供应商价格。故障与幂等保障另由回归测试验证。
 
-浏览器/视频制作的可选依赖与命令见 README 和 `deliverables/DEMO.md`。包内已有最终视频，不需重新录制。历史 API 验收文本与视频分属独立临时数据库，用途文本可能不同；视频最终保存的是「九月车间生产设备维修配件」。
-
-设计说明可选排版：另行安装 `reportlab`、`pypdf`，再运行 `scripts/build_submission_pdf.py`；默认使用Windows宋体和黑体，也可依次传入其他中文常规字体、粗体字体路径。此步骤只用于生成评审辅助 PDF，不影响系统运行。
+浏览器验收命令见 README；最终视频位于项目上级的 `提交材料/赛题二ai冲冲冲.mp4`，字幕、解说稿和校验文件在 `提交材料/辅助材料/`。ZIP 解压后也保持源码与媒体分开，不需重新录制。历史 API 验收文本与视频分属独立临时数据库，用途文本可能不同；视频最终保存的是「九月车间生产设备维修配件」。
 
 ## 7 常见问题
 
@@ -119,6 +117,6 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 | `docs/EXPERIMENTS.md` | 测试范围、真实API对比与限制 |
 | `docs/DESIGN.md` | 更详细的工程设计与参考 |
 | `assets/` | 主办方原始三个文件，字节未修改 |
-| `tests/artifacts/` | 最终关键记录、截图和验收报告 |
-| `deliverables/LedgerFlow-demo.mp4` | 中文解说与字幕，约4分14秒 |
-| `MANIFEST.json` | ZIP 内每个文件的大小与 SHA256 |
+| `tests/artifacts/` | 最终关键记录和验收报告 |
+| `../提交材料/` | 最终 ZIP、MP4、字幕、校验清单和提交说明 |
+| `../MANIFEST.json` | 解压顶层的文件大小与 SHA256 清单 |

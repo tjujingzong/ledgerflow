@@ -43,3 +43,19 @@ def argument_properties():
     props['operation'] = {'type': 'string', 'enum': ['rows','summary','group','sum','average','min','max','count']}
     props['sort_by'] = {'type': 'string'}
     return props
+
+
+def normalize_read_arguments(name, arguments):
+    """Treat a model's null optional fields as omitted at the tool boundary.
+
+    Only declared optional, top-level fields can be omitted. Required fields,
+    unknown keys and nested filter values retain their validation semantics.
+    """
+    definitions = [query_tool_definition(), *file_definitions()]
+    schema = next((item['function']['parameters'] for item in definitions
+                   if item['function']['name'] == name), None)
+    if schema is None:
+        return dict(arguments)
+    optional = set(schema['properties']) - set(schema.get('required', []))
+    return {key: value for key, value in arguments.items()
+            if value is not None or key not in optional}

@@ -97,7 +97,7 @@ def run_scenarios(cfg, db):
 
     print("\n" + "=" * 70)
     print("金额、规则、补录回读与权限四个场景全部通过。")
-    print("流式对话和执行轨迹由 test_analytics_stream.py 与 browser_chat_smoke.py 验证。")
+    print("流式对话和执行轨迹由 test_analytics_stream.py 与 semifinal_browser_smoke.py 验证。")
     print("=" * 70)
 
 
@@ -113,4 +113,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-

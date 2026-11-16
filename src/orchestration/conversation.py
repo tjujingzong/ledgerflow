@@ -4,7 +4,7 @@ import uuid
 import sqlite3
 import inspect
 from src.tools.analytics import query_tool_definition
-from src.platform.tool_definitions import argument_properties
+from src.platform.tool_definitions import argument_properties, normalize_read_arguments
 
 from src.orchestration.task_service import TaskService, TaskError, digest
 
@@ -12,7 +12,7 @@ from src.orchestration.task_service import TaskService, TaskError, digest
 PLAN_TOOL = {'type': 'function', 'function': {
     'name': 'plan_turn', 'description': '理解当前用户消息，提出本轮业务计划；不执行操作。',
     'parameters': {'type': 'object', 'additionalProperties':False, 'properties': {
-        'intent': {'type': 'string', 'description':'补录或更正及其缺少内容的追问都使用 change；conversation 仅一般交流、问候或规则问答。', 'enum': ['conversation', 'query', 'review', 'change', 'confirm', 'cancel',
+        'intent': {'type': 'string', 'description':'补录或更正及其缺少内容的追问都使用 change；conversation 仅一般交流、问候或信息不足时的澄清，查询规则和文件用 query。', 'enum': ['conversation', 'query', 'review', 'change', 'confirm', 'cancel',
                                              'remember', 'correct_memory', 'delete_memory', 'resume']},
         'goal': {'type': 'string'},
         'month': {'type': ['integer', 'null']}, 'year': {'type': ['integer', 'null']},
@@ -73,7 +73,7 @@ confirm 仅在用户本轮明确确认之前展示的变更预览时使用，aut
 提供新内容时先 change 生成新预览，不确认旧内容。cancel 取消当前待办。即使已有预览，也不能忽略用户本轮更正。
 remember 仅保存用户明确提出的长期偏好或企业上下文；memory_content 用原意短句。更正已保存偏好用 correct_memory，忘记用 delete_memory，并选取当前作用域的 memory_id。
 resume 恢复未完成任务，不自动确认保存；优先级 priority_invoice_id 只能来自用户明确要求。不要根据销售方或项目名称猜用途。
-conversation 仅用于一般交流、问候、规则问答或完全没有可识别业务目标的消息；已识别查询、检查或补录目标时，选择对应业务意图，由执行器处理其缺失信息。
+conversation 仅用于一般交流、问候或需要澄清的消息，queries 必须为空；查询规则和文件必须用 query，并填写实际读工具。已识别查询、检查或补录目标时，选择对应业务意图，由执行器处理其缺失信息。
 任务进度由程序自动保存；长期偏好有独立管理。只返回 JSON 计划对象：intent 填上述意图；查询填 queries，每项提供 name 和 arguments；补录填 invoice_id、field、value；记忆管理填 memory_id/memory_content。参数来自最新用户消息与已有任务中已经明确的信息。只提出计划，不输出答案，不声称任何事情已执行。"""
 
 
@@ -105,6 +105,11 @@ def validate_plan(plan, tools, message, progress=None):
     queries=plan.setdefault('queries',[])
     if not isinstance(queries,list) or len(queries)>12:
         raise ValueError('queries 必须是至多十二项的数组')
+    # A compatible model can label a concrete read plan as conversation.
+    # Honor its explicit read steps after normal validation instead of silently
+    # discarding the evidence needed to answer. Write intents are never promoted.
+    if plan['intent']=='conversation' and queries:
+        plan['intent']='query'
     if plan['intent']=='query' and not queries:
         raise ValueError('query 必须选择实际查询工具并填写参数；缺日期可仍提出查询计划，由程序追问')
     if plan['intent'] not in {'query','review'}:
@@ -118,6 +123,7 @@ def validate_plan(plan, tools, message, progress=None):
             arguments=json.loads(arguments)
         if not isinstance(arguments,dict):
             raise ValueError('arguments 必须是完整对象')
+        arguments=normalize_read_arguments(item['name'],arguments)
         for key in ['month','year','limit']:
             if isinstance(arguments.get(key),str) and arguments[key].isascii() and arguments[key].isdigit():
                 arguments[key]=int(arguments[key])
@@ -151,10 +157,10 @@ def validate_plan(plan, tools, message, progress=None):
     quote=plan.get('authorization_quote')
     if plan['intent']=='conversation' and plan.get('field') in {'purpose','remark'} and (
             (progress or {}).get('invoiceId') or (progress or {}).get('priorityInvoiceId')):
-        raise ValueError('任务已经定位发票，不应要求用户再次指定票号；如果用户是要求补录，请用 change，缺少内容时 value=null；若只是询问规则，请用 conversation 且 field=null')
+        raise ValueError('任务已经定位发票，不应要求用户再次指定票号；如果用户是要求补录，请用 change，缺少内容时 value=null；若只是询问规则，请用 query 检索当前规则且 field=null')
     if plan['intent']=='conversation' and plan.get('invoice_id') and not plan.get('value') and (
             plan.get('invoice_id')==(progress or {}).get('invoiceId') or plan.get('invoice_id')==(progress or {}).get('priorityInvoiceId')):
-        raise ValueError('如果正在追问该发票缺少的用途内容，应使用 change, field=purpose,value=null，由程序保存缺失槽位；一般咨询请留空 invoice_id，不改变当前任务。')
+        raise ValueError('如果正在追问该发票缺少的用途内容，应使用 change, field=purpose,value=null，由程序保存缺失槽位；一般交流请留空 invoice_id，不改变当前任务。')
     if plan['intent']=='change' and plan.get('value'):
         value=plan['value']
         if not isinstance(value,str) or (value.strip().strip('。') not in message
@@ -223,7 +229,7 @@ class ConversationWorkflow:
         self.actions.append({'name': name, 'parameters': parameters, 'data': data, 'error': error})
 
     def read(self, name, arguments):
-        arguments = dict(arguments)
+        arguments = normalize_read_arguments(name, arguments)
         if name=='read_conversation':
             arguments['session_id']=self.session
         if name=='search_knowledge':
