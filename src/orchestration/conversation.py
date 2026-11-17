@@ -170,6 +170,8 @@ def validate_plan(plan, tools, message, progress=None):
         raise ValueError('authorization_quote 必须逐字引用当前用户消息，不能附加标签、改写或补字')
     if plan['intent']=='batch_change':
         changes=plan.get('changes',[])
+        previous_values={(item.get('invoiceId'),item.get('field')):item.get('after')
+                         for item in (progress or {}).get('batchChanges',[]) if isinstance(item,dict)}
         if not isinstance(changes,list) or len(changes)>20:
             raise ValueError('批次最多20项')
         for change in changes:
@@ -177,7 +179,10 @@ def validate_plan(plan, tools, message, progress=None):
                 raise ValueError('批量字段须为purpose或remark')
             if not isinstance(change.get('invoice_id'),str) or change['invoice_id'] not in message:
                 raise ValueError('每个批量修改的编号必须来自本轮用户明确输入')
-            if change.get('value') is not None and (not isinstance(change.get('value'),str) or not change['value'].strip() or change['value'].strip().strip('。') not in message):
+            # Repeating the identical value of this exact preview slot is a
+            # harmless retention, not fresh content inferred from another item.
+            retained=previous_values.get((change['invoice_id'],change['field']))
+            if change.get('value') is not None and (not isinstance(change.get('value'),str) or not change['value'].strip() or (change['value'].strip().strip('。') not in message and change['value']!=retained)):
                 raise ValueError('批量修改的内容必须逐字来自当前用户，不能猜测')
         if not changes and not plan.get('cancel_invoice_ids'):
             raise ValueError('批量修改需提供具体变更或局部取消编号')

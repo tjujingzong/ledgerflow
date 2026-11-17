@@ -49,7 +49,8 @@ def fit_input(system, messages, tools, budget=40000):
 def snapshot(phase, config, system, messages, tools, budget, **context):
     value = {'phase': phase, 'model': config.model.model_name,
              'parameters': {'temperature': config.model.temperature, 'max_tokens': config.model.max_tokens,
-                            'stream': phase == 'answer', **({'tool_choice':'auto'} if tools else {})},
+                            'stream': phase == 'answer', **({'tool_choice':'auto'} if tools else {'tool_choice':'none'} if phase=='answer' else {}),
+                            **config.model.provider_options()},
              'messages': [{'role': 'system', 'content': system}] + messages,
              'tools': tools or [], 'budget': budget, **context}
     # Credentials are never a field of a snapshot; redact an accidental literal too.

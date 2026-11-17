@@ -125,14 +125,14 @@ def create_app(config=None):
             company.update(canRead=user.can_read(company['id']), canWrite=user.can_write(company['id']))
         periods = [r[0] for r in g.db.conn.execute("SELECT DISTINCT strftime('%Y-%m',invoice_date) FROM invoices ORDER BY 1 DESC")]
         return jsonify(status='ready', name='账脉 LedgerFlow', version='3.0', identityMode='local-demo',
-                       modelConfigured=bool(cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY')),
+                       modelConfigured=bool(cfg.model.api_key or os.getenv('LLM_API_KEY') or os.getenv('DEEPSEEK_API_KEY')),
                        companies=companies, periods=periods,
                        users=[dict(r) for r in g.db.conn.execute('SELECT user_id AS id,name FROM users')])
 
     @app.get('/api/settings')
     def settings_get():
         identity()
-        key = cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY', '')
+        key = cfg.model.api_key or os.getenv('LLM_API_KEY') or os.getenv('DEEPSEEK_API_KEY', '')
         return jsonify(configured=bool(key), apiKeyMasked=mask_secret(key),
                        apiBase=cfg.model.api_base, model=cfg.model.model_name,
                        source='.env / process environment', persisted=(cfg.project_root / '.env').exists())
@@ -151,15 +151,15 @@ def create_app(config=None):
             raise TaskError('API Key 格式不正确。')
         # An empty field means “keep the current key”, so a masked field can be
         # submitted safely from the browser without destroying the secret.
-        api_key = supplied_key.strip() if isinstance(supplied_key, str) and supplied_key.strip() else (cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY', ''))
+        api_key = supplied_key.strip() if isinstance(supplied_key, str) and supplied_key.strip() else (cfg.model.api_key or os.getenv('LLM_API_KEY') or os.getenv('DEEPSEEK_API_KEY', ''))
         if api_key and len(api_key) > 500:
             raise TaskError('API Key 长度不能超过 500 个字符。')
         cfg.model.api_key, cfg.model.api_base, cfg.model.model_name = api_key, api_base, model_name
         if body.get('persist', False):
             write_dotenv(cfg.project_root / '.env', {
-                'DEEPSEEK_API_KEY': api_key,
-                'DEEPSEEK_API_BASE': api_base,
-                'DEEPSEEK_MODEL': model_name,
+                'LLM_API_KEY': api_key,
+                'LLM_API_BASE': api_base,
+                'LLM_MODEL': model_name,
             })
         return jsonify(success=True, configured=bool(api_key), apiKeyMasked=mask_secret(api_key),
                        apiBase=api_base, model=model_name, persisted=bool(body.get('persist', False)))
@@ -173,9 +173,9 @@ def create_app(config=None):
                                                            body.get('model', cfg.model.model_name))
         except ValueError as exc:
             raise TaskError(str(exc))
-        supplied_key = (body.get('api_key') or '').strip() or cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY', '')
+        supplied_key = (body.get('api_key') or '').strip() or cfg.model.api_key or os.getenv('LLM_API_KEY') or os.getenv('DEEPSEEK_API_KEY', '')
         if not supplied_key:
-            raise TaskError('请先填写 API Key，或在 .env 中配置 DEEPSEEK_API_KEY。')
+            raise TaskError('请先填写 API Key，或在 .env 中配置 LLM_API_KEY。')
         async def ping():
             async with httpx.AsyncClient(base_url=api_base, timeout=20) as client:
                 return await client.post('/chat/completions',
@@ -624,7 +624,7 @@ def create_app(config=None):
         if not isinstance(sid, str) or not isinstance(message, str) or not 1 <= len(message.strip()) <= 8000:
             raise TaskError('请选择任务会话，并填写 1–8000 字符的消息。')
         session = chat_session(sid)
-        if not (cfg.model.api_key or os.getenv('DEEPSEEK_API_KEY')):
+        if not (cfg.model.api_key or os.getenv('LLM_API_KEY') or os.getenv('DEEPSEEK_API_KEY')):
             raise TaskError('尚未配置语言模型。你可以在总览执行账期核验，或在台账中补录用途。', 503)
         mutex = acquire_scope(session['user_id'],session['current_company'])
         try:

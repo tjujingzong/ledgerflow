@@ -1,0 +1,22 @@
+{
+  "gateway": "https://yxaihub.yunzhangfang.com/v1",
+  "model": "qwen3.8-max",
+  "checks": {
+    "models": {
+      "status": 200,
+      "ids": [
+        "qwen3.8-max"
+      ]
+    },
+    "chat": {
+      "content": "ok",
+      "seconds": 1.47
+    },
+    "jsonMode": true,
+    "stream": {
+      "deltaCount": 2,
+      "content": "已成功连接财税工作台。"
+    }
+  },
+  "passed": true
+}

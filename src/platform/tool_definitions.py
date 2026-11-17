@@ -18,7 +18,7 @@ def file_definitions():
           'value_column': string, 'group_by': {'type': 'array', 'maxItems': 3, 'items': string},
           'filters': {'type': 'array', 'maxItems': 12, 'items': {'type': 'object', 'properties': {'field': string, 'op': string, 'value': {'type': ['string', 'number', 'null']}}}},
           'sort_by': string, 'order': {'type': 'string', 'enum': ['asc', 'desc']}, 'limit': {'type': 'integer'},'include_summary_rows':{'type':'boolean'}}, ['document_id']),
-        ('compare_documents', '跨文件按用户明确关联键核对同名金额列。唯一键校验，返回只在一侧/差额和双方行号；不自动改文件。',
+        ('compare_documents', '跨文件按用户明确关联键核对同名金额列。唯一键校验，默认排除明确合计行，返回只在一侧/差额和双方页码/行号；tolerance是用户明确的金额容差，不自动改文件。',
          {'left_id': string, 'right_id': string, 'key_columns': {'type': 'array', 'minItems': 1, 'maxItems': 3, 'items': string},
           'value_column': string, 'left_table': string, 'right_table': string, 'tolerance': string, 'limit': {'type': 'integer'}},
          ['left_id', 'right_id', 'key_columns', 'value_column']),

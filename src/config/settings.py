@@ -12,13 +12,22 @@ from urllib.parse import urlparse
 @dataclass
 class ModelConfig:
     """LLM 模型配置"""
-    api_base: str = "https://speed10.toter.me/v1"
-    # 密钥不写入源码或提交包；通过环境变量 DEEPSEEK_API_KEY 注入
+    # Current gateway: https://yxaihub.yunzhangfang.com/v1, qwen3.8-max
+    api_base: str = "https://yxaihub.yunzhangfang.com/v1"
+    # 密钥不写入源码或提交包；通过环境变量 LLM_API_KEY 注入
     api_key: str = ""
-    model_name: str = "deepseek-v4-flash"
+    model_name: str = "qwen3.8-max"
     temperature: float = 0.3
     max_tokens: int = 4096
     timeout: int = 60
+    # None leaves the provider default untouched; Qwen-compatible gateways
+    # support false to avoid hidden reasoning delays for bounded tool planning.
+    enable_thinking: Optional[bool] = None
+
+    def provider_options(self) -> dict:
+        if self.model_name.lower().startswith('qwen') and self.enable_thinking is not None:
+            return {'enable_thinking': self.enable_thinking}
+        return {}
 
 
 @dataclass
@@ -99,13 +108,17 @@ def get_config() -> Config:
     """获取全局配置实例。"""
     load_dotenv_file()
     config = Config()
-    # 从环境变量覆盖配置；API 密钥不再硬编码在源码中
-    if api_key := os.getenv("DEEPSEEK_API_KEY"):
+    # 从环境变量覆盖配置；新的通用变量优先，旧变量仅保留迁移兼容。
+    if api_key := (os.getenv("LLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY")):
         config.model.api_key = api_key
-    if api_base := os.getenv("DEEPSEEK_API_BASE"):
+    if api_base := (os.getenv("LLM_API_BASE") or os.getenv("DEEPSEEK_API_BASE")):
         config.model.api_base = api_base
-    if model_name := os.getenv("DEEPSEEK_MODEL"):
+    if model_name := (os.getenv("LLM_MODEL") or os.getenv("DEEPSEEK_MODEL")):
         config.model.model_name = model_name
+    if thinking := os.getenv('LLM_ENABLE_THINKING'):
+        if thinking.lower() not in {'true', 'false', '1', '0'}:
+            raise ValueError('LLM_ENABLE_THINKING must be true or false.')
+        config.model.enable_thinking = thinking.lower() in {'true', '1'}
     if db_path := os.getenv("DB_PATH"):
         config.database.path = db_path
     config.ensure_directories()
@@ -164,16 +177,22 @@ def mask_secret(secret: str) -> str:
 
 
 def write_dotenv(path: Path, values: dict) -> None:
-    """Write only supported model settings; never echo the secret to logs."""
+    """Update model settings atomically, retaining comments and other options."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [
-        "# LedgerFlow local model settings (ignored by git)",
-        f"DEEPSEEK_API_KEY={json.dumps(str(values.get('DEEPSEEK_API_KEY', '')), ensure_ascii=False)}",
-        f"DEEPSEEK_API_BASE={json.dumps(str(values.get('DEEPSEEK_API_BASE', '')), ensure_ascii=False)}",
-        f"DEEPSEEK_MODEL={json.dumps(str(values.get('DEEPSEEK_MODEL', '')), ensure_ascii=False)}",
-        "",
-    ]
+    aliases={'LLM_API_KEY':'DEEPSEEK_API_KEY','LLM_API_BASE':'DEEPSEEK_API_BASE','LLM_MODEL':'DEEPSEEK_MODEL'}
+    updates={key:values.get(key,values.get(legacy,'')) for key,legacy in aliases.items()}
+    lines=[]
+    for line in path.read_text(encoding='utf-8-sig').splitlines() if path.exists() else []:
+        key=line.strip().removeprefix('export ').split('=',1)[0].strip()
+        if not line.lstrip().startswith('#') and key in updates:
+            continue
+        if not line.lstrip().startswith('#') and key in aliases.values():
+            line='# '+line
+        lines.append(line)
+    if not lines: lines.append('# LedgerFlow local model settings (ignored by git)')
+    lines.extend(f'{key}={json.dumps(str(value),ensure_ascii=False)}' for key,value in updates.items())
+    lines.append('')
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text("\n".join(lines), encoding="utf-8")
     temporary.replace(path)

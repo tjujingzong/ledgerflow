@@ -1,5 +1,5 @@
 """
-LLM 客户端：接入 DeepSeek V4 Flash 模型
+LLM 客户端：OpenAI 兼容网关的规划与流式响应
 """
 import json
 import os
@@ -18,7 +18,7 @@ class LLMClient:
         self.config = config or Config()
         self.model = self.config.model
         # 环境变量兜底：源码中不保存密钥
-        self.api_key = self.model.api_key or os.getenv("DEEPSEEK_API_KEY", "")
+        self.api_key = self.model.api_key or os.getenv("LLM_API_KEY") or os.getenv("DEEPSEEK_API_KEY", "")
         # The Config object is the runtime source of truth.  get_config() has
         # already applied environment/.env values, while the settings panel
         # may update this object without restarting the process.
@@ -52,6 +52,7 @@ class LLMClient:
 
     async def _post(self, payload: dict) -> dict:
         """每次请求新建连接，避免 AsyncClient 绑定到已关闭的事件循环"""
+        payload = {**payload, **self.model.provider_options()}
         async with httpx.AsyncClient(
             base_url=self.api_base,
             headers=self._headers(),
@@ -140,9 +141,12 @@ class LLMClient:
             'messages': [{'role': 'system', 'content': system_prompt}] + conversation_history,
             'temperature': self.model.temperature, 'max_tokens': self.model.max_tokens,
             'stream': True,
+            **self.model.provider_options(),
         }
         if tools:
             payload.update(tools=tools, tool_choice='auto')
+        else:
+            payload['tool_choice'] = 'none'
         content, calls, finish_reason = [], {}, None
         try:
             async with httpx.AsyncClient(base_url=self.api_base, headers=self._headers(),

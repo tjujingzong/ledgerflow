@@ -40,6 +40,28 @@ DATA=[['员工','部门','实发'],['张三','研发','1000.10'],['李四','研�
 CTX={'user_id':'U001','company_id':'C001','month':9,'year':2026}
 
 
+def test_batch_retention_is_bound_to_the_exact_preview_slot(env):
+    _, cfg, db = env
+    flow = ConversationWorkflow(db, MemoryManager(db, cfg), 'U001', 'C001', 's', 'retain', 9, 2026)
+    progress = {'batchId': 'preview', 'batchChanges': [
+        {'invoiceId': 'F003', 'field': 'purpose', 'after': '项目研发办公'},
+        {'invoiceId': 'F004', 'field': 'purpose', 'after': '其他原值'},
+    ]}
+    plan = {'intent': 'batch_change', 'goal': '局部更正', 'changes': [
+        {'invoice_id': 'F002', 'field': 'purpose', 'value': '客户服务办公'},
+        {'invoice_id': 'F003', 'field': 'purpose', 'value': '项目研发办公'},
+    ], 'cancel_invoice_ids': ['F004']}
+    message = '只把 F002 用途更正为“客户服务办公”，取消本批 F004 的修改，F003 保留原来预览内容。'
+    assert validate_plan(plan, flow.tasks.tools, message, progress)['changes'][1]['value'] == '项目研发办公'
+    invalid = json.loads(json.dumps(plan))
+    invalid['changes'][1]['value'] = '其他原值'
+    with pytest.raises(ValueError, match='逐字来自当前用户'):
+        validate_plan(invalid, flow.tasks.tools, message, progress)
+    invalid['changes'][1].update(value='项目研发办公', field='remark')
+    with pytest.raises(ValueError, match='逐字来自当前用户'):
+        validate_plan(invalid, flow.tasks.tools, message, progress)
+
+
 def test_file_versions_dedup_acl_and_exact_calculation(env):
     client,_,db=env; docs=Documents(db)
     meta=docs.upload('U001','C001','工资.xlsx',excel(DATA))

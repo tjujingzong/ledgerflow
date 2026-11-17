@@ -9,7 +9,8 @@ winning-project/
 ├─ assets/                              # 主办方原始资料（保持字节不变）
 │  ├─ 01_参赛说明.docx
 │  ├─ 02_示例数据.xlsx
-│  └─ 03_业务规则.docx
+│  ├─ 03_业务规则.docx
+│  └─ complex_cases/                   # 8 份合成业务文件、README、expected.json
 ├─ data/
 │  └─ README.md                        # 运行数据、备份与隔离说明
 ├─ docs/
@@ -65,7 +66,8 @@ winning-project/
 ├─ templates/
 │  └─ index.html                        # 单页工作台骨架
 ├─ tests/
-│  ├─ test_*.py                         # 9 个回归测试模块
+│  ├─ test_*.py                         # 10 个回归测试模块
+│  ├─ complex_document_acceptance.py    # 复杂 Excel/Word/PDF 的真实网关验收
 │  ├─ semifinal_live_acceptance.py      # 真实 API 复赛场景验收
 │  ├─ semifinal_browser_smoke.py        # Playwright 配置、文件和移动端验收
 │  └─ artifacts/                         # 最终验收证据（不含密钥和运行数据库）
@@ -87,7 +89,7 @@ winning-project/
 
 ## 文件数量与提交边界
 
-目录树按职责展示，省略 Python 包的 `__init__.py` 和前端图标等细项。当前 `src/` 共 **25 个 Python 文件**（包含包初始化文件），`tests/` 共 **11 个 Python 文件**（9 个回归模块、2 个独立验收脚本），`docs/` 共 **7 份文档**，`assets/` 共 **3 份主办方原始资料**。`static/vendor/` 随项目分发前端依赖，避免评审时依赖 CDN。
+目录树按职责展示，省略 Python 包的 `__init__.py` 和前端图标等细项。当前 `src/` 共 **25 个 Python 文件**（包含包初始化文件），`tests/` 共 **13 个 Python 文件**（10 个回归模块、3 个独立验收脚本），`docs/` 共 **7 份文档**。`assets/` 根目录保留 **3 份主办方原始资料**，`complex_cases/` 另含 **8 份合成业务文件及 2 份说明/期望值**。`static/vendor/` 随项目分发前端依赖，避免评审时依赖 CDN。
 
 `data/runtime/` 只在本地运行时创建，数据库中包含上传资料原文和任务凭据；`.env` 只保存本机模型配置。两者均被 `.gitignore` 过滤，打包脚本也会再次检查。`tests/artifacts/` 只分发最终复核需要的 JSON/文本证据，浏览器截图、失败中间报告和临时数据库不属于提交包。
 

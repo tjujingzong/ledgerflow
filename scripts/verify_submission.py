@@ -72,6 +72,7 @@ def main(args):
             assert clean_name in names, 'Missing clean-install acceptance report'
             clean = json.loads(z.read(clean_name))
             assert clean['passed'] and clean['cleanInstall'] and clean['realModelTurns'] >= 10
+            assert clean['complexModelTurns'] >= 8
             assert clean['testedRuntimeSha256'] == runtime, 'Production files changed since clean-install acceptance'
             report['matchesCleanInstallRuntime'] = True
         assert archive.stat().st_size < 500_000_000 and len(video) < 500_000_000
@@ -85,8 +86,9 @@ def main(args):
                 venv = Path(folder) / 'venv'
                 subprocess.run([sys.executable, '-m', 'venv', str(venv)], check=True)
                 python = venv / ('Scripts/python.exe' if os.name == 'nt' else 'bin/python')
-                env = dict(os.environ, DEEPSEEK_API_KEY=cfg.model.api_key,
-                           DEEPSEEK_API_BASE=cfg.model.api_base, DEEPSEEK_MODEL=cfg.model.model_name,
+                env = dict(os.environ, LLM_API_KEY=cfg.model.api_key,
+                           LLM_API_BASE=cfg.model.api_base, LLM_MODEL=cfg.model.model_name,
+                           LLM_ENABLE_THINKING=str(cfg.model.enable_thinking).lower() if cfg.model.enable_thinking is not None else '',
                            DB_PATH=str(Path(folder) / 'isolated.db'), PYTHONUTF8='1')
 
                 def run(arguments):
@@ -95,8 +97,8 @@ def main(args):
                     output = (result.stdout + result.stderr).replace(cfg.model.api_key, '[REDACTED]')
                     if result.returncode:
                         # Preserve failed real-model evidence before temporary extraction is removed.
-                        failed = project / 'tests/artifacts/semifinal-live.json'
-                        if failed.exists() and arguments == ['tests/semifinal_live_acceptance.py']:
+                        failed = project / ('tests/artifacts/complex-live.json' if arguments==['tests/complex_document_acceptance.py'] else 'tests/artifacts/semifinal-live.json')
+                        if failed.exists() and arguments in [['tests/semifinal_live_acceptance.py'],['tests/complex_document_acceptance.py']]:
                             destination = ROOT / 'tests/artifacts/submission-review'
                             destination.mkdir(parents=True, exist_ok=True)
                             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')
@@ -126,6 +128,13 @@ def main(args):
                 (ROOT / 'tests/artifacts/semifinal-live.json').write_text(
                     json.dumps(live, ensure_ascii=False, indent=2), encoding='utf-8')
                 (ROOT / 'tests/artifacts/regression-final.txt').write_text(regression, encoding='utf-8')
+                print('REAL MODEL complex document acceptance', flush=True)
+                run(['tests/complex_document_acceptance.py'])
+                complex_report=json.loads((project/'tests/artifacts/complex-live.json').read_text(encoding='utf-8'))
+                assert complex_report['passed'] and len(complex_report['turns'])>=8
+                report['complexModelTurns']=len(complex_report['turns'])
+                (ROOT/'tests/artifacts/complex-live.json').write_text(
+                    json.dumps(complex_report,ensure_ascii=False,indent=2),encoding='utf-8')
                 print('EXTRACTED REAL MODEL ACCEPTANCE PASSED', flush=True)
     report['passed'] = True
     SUPPORT.mkdir(parents=True, exist_ok=True)

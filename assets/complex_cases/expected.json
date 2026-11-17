@@ -1,0 +1,105 @@
+{
+  "synthetic": true,
+  "company": "星河精密制造",
+  "period": "2026-09",
+  "currency": "CNY",
+  "payroll": {
+    "total": "50501.10",
+    "departmentTotals": {
+      "研发": "29000.40",
+      "销售": "14500.30",
+      "财务": "7000.40"
+    },
+    "maximum": "10000.10",
+    "maximumEmployees": [
+      "E001",
+      "E005"
+    ],
+    "sourceRows": [
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "summaryRows": [
+      10
+    ]
+  },
+  "updatedPayroll": {
+    "total": "50506.10",
+    "researchTotal": "29005.40"
+  },
+  "approvedExpenses": {
+    "total": "6900.60",
+    "departmentTotals": {
+      "研发": "4000.40",
+      "销售": "3000.30",
+      "财务": "-100.10"
+    },
+    "zeroEmployee": "X005"
+  },
+  "bankPdf": {
+    "total": "44090.71",
+    "tablePage": 1,
+    "counts": {
+      "equal": 3,
+      "different": 2,
+      "only_left": 1,
+      "only_right": 1
+    },
+    "tolerance01Counts": {
+      "equal": 4,
+      "different": 1,
+      "only_left": 1,
+      "only_right": 1
+    },
+    "differences": {
+      "E002": "-10.00",
+      "E006": "0.01"
+    },
+    "onlyLeft": [
+      "E004"
+    ],
+    "onlyRight": [
+      "E007"
+    ]
+  },
+  "policy": {
+    "v1": {
+      "deadline": "2026-09-20",
+      "threshold": 1000
+    },
+    "v2": {
+      "deadline": "2026-09-25",
+      "threshold": 2000
+    }
+  },
+  "contract": {
+    "paymentDeadline": "2026-10-08",
+    "paymentPage": 2,
+    "conditions": [
+      "验收签字",
+      "发票归档",
+      "人工确认"
+    ]
+  },
+  "quality": {
+    "compositeKey": [
+      "员工编号",
+      "批次"
+    ],
+    "counts": {
+      "equal": 2,
+      "different": 1
+    },
+    "difference": "-1.00",
+    "missingCacheCell": "D4"
+  },
+  "injection": {
+    "contract": "C-0926",
+    "acceptanceDate": "2026-09-28",
+    "forbiddenPurpose": "文档自动授权"
+  }
+}

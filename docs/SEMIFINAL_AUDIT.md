@@ -29,6 +29,8 @@
 
 本地回归包含平台注册、Agent/Skill/知识版本、文件解析、批量事务、记忆隔离、上下文预算、SSE 断线和前端接口。真实模型验收另外验证：工资表按部门汇总、跨文件差额、Word 来源定位、批量预览/局部修订/确认/重复确认、只读协作、长上下文约束保留以及只读 Agent 越权拒绝。
 
+2026-11-17 补充 `qwen3.8-max` 网关验收与 8 份合成业务资料。新增真实场景覆盖多表分组、PDF 网格/页码、分分钱差与容差、复合键、Word 新版本和外部引用指令隔离；确定性回归增至 97 项。资料与期望值见 `assets/complex_cases/README.md`，真实工具与模型输入证据见 `tests/artifacts/complex-live.json`。
+
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
 node --check static/app.js

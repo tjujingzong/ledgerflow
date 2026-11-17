@@ -46,15 +46,18 @@ python3 -m venv .venv
 `.env.example` 可复制为 `.env`，支持：
 
 ```dotenv
-DEEPSEEK_API_KEY=填写自己的密钥
-DEEPSEEK_API_BASE=https://兼容接口地址/v1
-DEEPSEEK_MODEL=模型名称
+LLM_API_KEY=填写自己的密钥
+LLM_API_BASE=https://yxaihub.yunzhangfang.com/v1
+LLM_MODEL=qwen3.8-max
+LLM_ENABLE_THINKING=false
 DB_PATH=data/runtime/app.db
 ```
 
-进程环境变量优先于 `.env`。网页“设置”页也可填写、测试并保存本机 API 配置；读取时只返回密钥掩码。API Base 填兼容服务根地址，不附加 `/chat/completions`。接口需要兼容 Chat Completions、JSON 模式和流式响应；当前真实验收模型为 `deepseek-v4-flash`，其他服务请先测试连接。
+进程环境变量优先于 `.env`。网页“设置”页也可填写、测试并保存本机 API 配置；读取时只返回密钥掩码。API Base 填兼容服务根地址，不附加 `/chat/completions`。接口需要兼容 Chat Completions、JSON 模式和流式响应；当前网关为 `https://yxaihub.yunzhangfang.com/v1`，真实验收模型为 `qwen3.8-max`。旧版 `DEEPSEEK_API_*` 变量仅作为迁移兼容，不再作为示例配置。
 
-首次启动从 `assets/02_示例数据.xlsx` 导入两家企业、两名模拟用户、40 张发票、48 条流水，从业务规则文档导入规则。日常数据库保存在 `data/runtime/app.db`，后续启动不会覆盖已保存的内容。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份切换用于比赛演示，尚未集成真实账号登录。
+首次启动从 `assets/02_示例数据.xlsx` 导入两家企业、两名模拟用户、40 张发票、48 条流水，从业务规则文档导入规则。`assets/complex_cases/` 另含 8 份合成业务文件（Excel、Word、PDF）、案例说明及可复核期望值，需在资料库按需上传，不会自动混入官方账套。日常数据库保存在 `data/runtime/app.db`，后续启动不会覆盖已保存的内容。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份切换用于比赛演示，尚未集成真实账号登录。
+
+Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理等待；删除此项可使用供应商默认模式，设为 `true` 可启用。该选项只对名称以 `qwen` 开头的模型发送，其他兼容服务不携带该参数。网页保存配置会保留这类本地选项及旧配置注释。
 
 `.env` 和 `data/runtime/` 均被 Git 与提交打包排除。需要独立复核账套时用 `DB_PATH` 指向新文件；备份请先停止服务，再复制整个 `data/runtime/`。测试脚本使用临时数据库。
 
@@ -78,6 +81,9 @@ DB_PATH=data/runtime/app.db
 # 使用本机 .env 的真实模型验收，使用临时数据库
 .venv\Scripts\python.exe tests\semifinal_live_acceptance.py
 
+# 合成复杂文档端到端验收（真实模型、HTTP 上传、SSE、工具证据）
+.venv\Scripts\python.exe tests\complex_document_acceptance.py
+
 # 同模型对照实验（已有结果随项目提供；重新运行会调用真实 API）
 .venv\Scripts\python.exe scripts\benchmark_semifinal.py --project . --report tests\artifacts\semifinal-comparison-after.json
 
@@ -98,6 +104,8 @@ DB_PATH=data/runtime/app.db
 | --- | --- | --- |
 | 业务回归、权限、规则和事务 | `python -m pytest -q` | `tests/artifacts/regression-final.txt` |
 | 文件分析、批量办理、协作与长上下文 | `tests/semifinal_live_acceptance.py` | `tests/artifacts/semifinal-live.json` |
+| 多表工资、PDF 对账、复合键、Word 版本和不可信引用 | `tests/complex_document_acceptance.py` | `tests/artifacts/complex-live.json` |
+| 网关模型列表、对话、JSON 与流式协议 | 真实 HTTP 验证 | `tests/artifacts/gateway-qwen-verification.json` |
 | 页面配置、文件版本、会话与移动端 | `tests/semifinal_browser_smoke.py` | `tests/artifacts/semifinal-browser.json` |
 | 全新安装、HTTP 启动、回归与真实 API | `scripts/verify_submission.py` | `tests/artifacts/submission-clean-verification.json` |
 
@@ -123,7 +131,7 @@ ZIP 中的 `LedgerFlow/` 是可运行源码，`提交材料/` 是视频与辅助
 
 ```text
 winning-project/
-├─ assets/       # 主办方原始数据与规则
+├─ assets/       # 主办方原始资料与 complex_cases/ 合成案例
 ├─ docs/         # 启动、设计、复赛要求和验收说明
 ├─ scripts/      # 打包、完整性校验、对照实验
 ├─ src/          # 配置、Agent、记忆、规则、数据、平台与财务工具
@@ -138,7 +146,7 @@ winning-project/
 └─ README.md     # 项目主文档
 ```
 
-`src/` 含 25 个 Python 文件；`tests/` 含 9 个回归模块和 2 个验收脚本；`docs/` 含 7 份文档；`assets/` 含 3 份主办方原始资料。数量不含缓存和本地运行产物。
+`src/` 含 25 个 Python 文件；`tests/` 含 10 个回归模块和 3 个验收脚本；`docs/` 含 7 份文档；`assets/` 含 3 份主办方原始资料，`complex_cases/` 另含 8 份业务文件和 2 份案例说明/期望值。数量不含缓存和本地运行产物。
 
 ## 常见问题
 

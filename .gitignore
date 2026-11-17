@@ -29,6 +29,8 @@ tests/artifacts/*
 # 保留最终验收证据；历史调试记录、临时账套与录屏缓存不提交
 !tests/artifacts/regression-final.txt
 !tests/artifacts/semifinal-live.json
+!tests/artifacts/complex-live.json
+!tests/artifacts/gateway-qwen-verification.json
 !tests/artifacts/semifinal-browser.json
 !tests/artifacts/semifinal-comparison-before.json
 !tests/artifacts/semifinal-comparison-after.json

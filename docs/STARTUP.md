@@ -35,12 +35,14 @@ Linux/macOS 为兼容运行方式，本次全新解压安装实测在 Windows �
 编辑 `.env`，填写提供 OpenAI Chat Completions 兼容接口的服务信息：
 
 ```dotenv
-DEEPSEEK_API_KEY="填写自己的密钥"
-DEEPSEEK_API_BASE="https://你的服务地址/v1"
-DEEPSEEK_MODEL="服务实际提供的模型名称"
+LLM_API_KEY="填写自己的密钥"
+LLM_API_BASE="https://yxaihub.yunzhangfang.com/v1"
+LLM_MODEL="qwen3.8-max"
+LLM_ENABLE_THINKING=false
+# 旧版 DEEPSEEK_API_* 变量仅作为迁移兼容，不再作为示例配置。
 ```
 
-API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 模式和流式回答。变量名沿用 DEEPSEEK，接口为兼容协议；不代表所有模型已验证。最终实测模型为 `deepseek-v4-flash`，通过已配置的兼容服务调用。
+API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 模式和流式回答；当前网关与 `qwen3.8-max` 已通过真实接口验收。
 
 也可先启动，在页面「设置」填写 API 地址、模型和密钥并测试连接；可选择保存到本机 `.env`。环境变量优先于 `.env`，设置修改立即用于当前进程。提交包只含模板，不含参赛者真实密钥。模型调用产生的费用由使用的 API 账号承担。
 

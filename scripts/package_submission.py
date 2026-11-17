@@ -37,6 +37,7 @@ def main():
         add(path)
     for name in [
         'README.md', 'regression-final.txt', 'semifinal-live.json', 'semifinal-browser.json',
+        'complex-live.json', 'gateway-qwen-verification.json',
         'semifinal-comparison-before.json', 'semifinal-comparison-after.json',
         'provider-failure-example.json', 'submission-clean-verification.json',
     ]:
@@ -68,6 +69,9 @@ def main():
     video = json.loads((SUPPORT / 'video-verification.json').read_text(encoding='utf-8'))
     demo = SUBMISSION / '赛题二ai冲冲冲.mp4'
     assert live['passed'] and len(live['turns']) >= 10
+    complex_report=json.loads((ROOT/'tests/artifacts/complex-live.json').read_text(encoding='utf-8'))
+    assert complex_report['passed'] and len(complex_report['turns']) >= 8
+    assert all(turn.get('assertionsPassed') for turn in complex_report['turns'])
     assert browser['passed']
     assert comparison['completed'] and comparison['passedCriteria'] == comparison['totalCriteria']
     assert video['passed'] and video['seconds'] < 300

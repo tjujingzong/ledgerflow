@@ -107,10 +107,18 @@ def parse(content, extension):
         cells = 0
         try:
             for sheet in workbook:
-                if sheet.max_row > 30000 or sheet.max_column > 200:
+                # Optional dimensions may be absent or incorrectly too small.
+                # Reject declared oversize sheets, then stream actual rows with
+                # limits instead of trusting metadata or doing an unbounded scan.
+                declared_rows, declared_columns = sheet.max_row, sheet.max_column
+                if ((declared_rows is not None and declared_rows > 30000) or
+                        (declared_columns is not None and declared_columns > 200)):
                     raise TaskError('工作表超过30000行或200列，请拆分上传。')
+                sheet.reset_dimensions()
                 rows = []
                 for index, values in enumerate(sheet.iter_rows(values_only=True), 1):
+                    if index > 30000 or len(values) > 200:
+                        raise TaskError('工作表超过30000行或200列，请拆分上传。')
                     cells += len(values)
                     if cells > MAX_CELLS:
                         raise TaskError('文件超过20万个单元格，请拆分。')
@@ -129,7 +137,17 @@ def parse(content, extension):
                     headers.append(base if seen[base] == 1 else f'{base}_{seen[base]}')
                 records = [{'row': index, 'values': {h: row[i] if i < len(row) else None for i, h in enumerate(headers)}}
                            for index, row in rows[chosen+1:]]
-                formula_cells = [cell.coordinate for row in formula_book[sheet.title].iter_rows() for cell in row if cell.data_type == 'f']
+                formula_sheet = formula_book[sheet.title]
+                formula_sheet.reset_dimensions()
+                formula_cells = []
+                formula_count = 0
+                for formula_index, formula_row in enumerate(formula_sheet.iter_rows(), 1):
+                    if formula_index > 30000 or len(formula_row) > 200:
+                        raise TaskError('工作表超过30000行或200列，请拆分上传。')
+                    formula_count += len(formula_row)
+                    if formula_count > MAX_CELLS:
+                        raise TaskError('文件超过20万个单元格，请拆分。')
+                    formula_cells.extend(cell.coordinate for cell in formula_row if cell.data_type == 'f')
                 if formula_cells:
                     warnings.append({'sheet': sheet.title, 'formulaCells': formula_cells[:100],
                                      'note': '公式仅使用文件自带缓存，不执行公式；无缓存值为空，计算时不会默认为零。'})
@@ -409,6 +427,8 @@ class Documents:
                     'min': amount(min(values)) if values else None, 'max': amount(max(values)) if values else None}
         if operation == 'group':
             if not group_by: raise TaskError('分组计算需要group_by。')
+            # Compute totals over all matching details before group pagination.
+            result['summary'] = summary(rows)
             groups = defaultdict(list)
             for row in rows: groups[tuple(str(row['values'].get(k, '')) for k in group_by)].append(row)
             data = [{**dict(zip(group_by, keys)), **summary(items), 'sourceRows': [r['row'] for r in items][:200]} for keys, items in groups.items()]
@@ -452,9 +472,18 @@ class Documents:
             raise TaskError('limit须为1–100。')
         tol = number(tolerance)
         if tol < 0: raise TaskError('容差不能为负。')
-        def index(table):
+        # Summary rows repeat detail totals and must not become a fake employee
+        # in a one-to-one reconciliation.  Keep their row numbers in the result
+        # so an operator can inspect exactly what was excluded.
+        excluded = {
+            'left': [r['row'] for r in left['rows'] if summary_row(r)],
+            'right': [r['row'] for r in right['rows'] if summary_row(r)],
+        }
+        left_rows = [r for r in left['rows'] if not summary_row(r)]
+        right_rows = [r for r in right['rows'] if not summary_row(r)]
+        def index(rows):
             values = {}
-            for row in table['rows']:
+            for row in rows:
                 if any(row['values'].get(k) is None or not str(row['values'].get(k)).strip() for k in key_columns):
                     raise TaskError('关联键存在空值，无法可靠核对。')
                 key = tuple(str(row['values'].get(k, '')).strip() for k in key_columns)
@@ -462,7 +491,7 @@ class Documents:
                     raise TaskError('关联键重复，无法安全逐笔核对；请增加关联列或先分组汇总。')
                 values[key] = row
             return values
-        a, b = index(left), index(right)
+        a, b = index(left_rows), index(right_rows)
         differences = []
         counts = Counter()
         for key in sorted(set(a) | set(b)):
@@ -477,6 +506,14 @@ class Documents:
                                     'rightValue': y['values'][value_column] if y else None,
                                     'delta': amount(delta) if delta is not None else None})
         return {'left': left_meta, 'right': right_meta, 'keyColumns': key_columns, 'valueColumn': value_column,
+                'leftSource': {'documentId':left_meta['id'],'version':left_meta['version'],'name':left_meta['name'],
+                    'sha256':left_meta['sha256'],'locator':{'table':left['name'],'page':left.get('page'),
+                    'rows':[r['row'] for r in left_rows][:200]}},
+                'rightSource': {'documentId':right_meta['id'],'version':right_meta['version'],'name':right_meta['name'],
+                    'sha256':right_meta['sha256'],'locator':{'table':right['name'],'page':right.get('page'),
+                    'rows':[r['row'] for r in right_rows][:200]}},
                 'tolerance': amount(tol), 'counts': dict(counts), 'differences': differences[:limit],
                 'truncated': len(differences) > limit, 'readOnly': True,
+                'excludedSummaryRows': excluded,
+                'summaryPolicy': '核对默认排除单元格明确标注合计/小计/总计/Total的行，避免把汇总行当作一笔明细；如需核对汇总请先上传去除重复汇总的表。',
                 'note': '仅按用户明确关联键核对，不推断真实付款或自动覆盖原文。'}

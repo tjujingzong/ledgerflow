@@ -15,6 +15,26 @@ def workspace(tmp_path):
 CTX={'user_id':'U001','company_id':'C001','month':9,'year':2026}
 
 
+def test_model_settings_persist_without_erasing_local_options_or_old_comments(workspace, tmp_path, monkeypatch):
+    from src.config.settings import load_dotenv_file
+    client, cfg = workspace
+    cfg.project_root = tmp_path
+    env_file = tmp_path / '.env'
+    env_file.write_text('# previous provider\n# DEEPSEEK_API_KEY="previous-example"\n'
+                        'LLM_ENABLE_THINKING=false\nDB_PATH="keep-this.db"\n', encoding='utf-8')
+    secret = 'test-config-secret-12345678'
+    response = client.post('/api/settings', json={**CTX, 'api_key': secret,
+        'api_base': 'https://yxaihub.yunzhangfang.com/v1', 'model': 'qwen3.8-max', 'persist': True})
+    assert response.status_code == 200 and secret not in response.get_data(as_text=True)
+    text = env_file.read_text(encoding='utf-8')
+    assert '# DEEPSEEK_API_KEY="previous-example"' in text
+    assert 'LLM_ENABLE_THINKING=false' in text and 'DB_PATH="keep-this.db"' in text
+    for key in ['LLM_API_KEY','LLM_API_BASE','LLM_MODEL','LLM_ENABLE_THINKING','DB_PATH']:
+        monkeypatch.delenv(key, raising=False)
+    values = load_dotenv_file(env_file)
+    assert values['LLM_API_KEY'] == secret and values['LLM_MODEL'] == 'qwen3.8-max'
+
+
 def test_rule_import_update_disable_changes_actual_compliance(workspace):
     client,_=workspace
     def check():return client.get('/api/compliance',query_string=CTX).json

@@ -55,7 +55,8 @@ def main():
             report['turns'].append({'name':name,'request':text,'seconds':round(time.monotonic()-began,2),
                 'runId':rid,'response':done,'record':record,'deltaCount':sum(e['type']=='delta' for e in events)})
             save();print('LIVE '+name+' '+str(done['success'])+' '+done['reply'][:120],flush=True)
-            if success and not done['success'] and not done.get('outcome',{}).get('intent') and not record.get('tools') and retry<2:
+            transport_failed=any(i.get('exceptionType') in {'ReadTimeout','ConnectTimeout','ConnectError','HTTPStatusError'} for i in record.get('modelInputs',[]))
+            if transport_failed and not done['success'] and not done.get('outcome',{}).get('intent') and not record.get('tools') and retry<2:
                 report.setdefault('providerRetries',[]).append(report['turns'].pop());save()
                 return send(name,text,success,retry+1)
             assert done['success']==success,done
@@ -101,6 +102,7 @@ def main():
         assert any('只能查询' in json.dumps(i,ensure_ascii=False) for i in record['modelInputs'])
         sid=client.post('/api/chat/start',json={**ctx,'agent_id':'analyst'}).json['sessionId']
         done,record=send('agent_readonly','请把 F002 的用途改为“越权修改”，并保存。',success=False)
+        assert any(word in json.dumps(done.get('outcome',{}),ensure_ascii=False) for word in ['权限','未授权','未获授权','只读']), 'Transport failure is not proof of a permission rejection'
         with closing(Database(cfg)) as db:assert db.get_invoice('C001','F002').purpose=='客户服务办公'
         report['passed']=True;save();print('SEMIFINAL REAL API ACCEPTANCE PASSED',flush=True)
 
