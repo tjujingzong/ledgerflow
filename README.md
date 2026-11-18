@@ -25,8 +25,6 @@
 | ![PDF 页码来源](docs/images/05-pdf-source.png) | ![规则版本治理](docs/images/07-rules.png) |
 | 银行口径按页保存；没有可靠表格时不会猜金额。 | 生效日期、适用企业、启停和历史版本可查。 |
 
-视频中的完整真实操作顺序见 [`提交材料/辅助材料/DEMO.md`](../提交材料/辅助材料/DEMO.md)；视频本身位于项目上级的 `提交材料/赛题二ai冲冲冲.mp4`。
-
 ## 1. 项目解决什么问题
 
 财税 Agent 的难点不只是“能不能回答一个问题”，而是同一项工作经常同时涉及企业、账期、规则版本、多个文件、多个金额口径和一次有风险的写入。一次普通的“帮我处理九月工资”可能包含：
@@ -93,7 +91,7 @@ LLM_ENABLE_THINKING=false
 DB_PATH=data/runtime/app.db
 ```
 
-读取优先级为进程环境变量 → 项目 `.env` → 默认值。网页设置入口可以填写、测试和保存本机配置，接口只返回密钥掩码。API Base 填 OpenAI 兼容服务根地址，不要重复追加 `/chat/completions`。提交包和 Git 均排除真实 `.env`、数据库和运行缓存。
+读取优先级为进程环境变量 → 项目 `.env` → 默认值。网页设置入口可以填写、测试和保存本机配置，接口只返回密钥掩码。API Base 填 OpenAI 兼容服务根地址，不要重复追加 `/chat/completions`。打包过程和 Git 均排除真实 `.env`、数据库和运行缓存。
 
 推荐先验证网关：
 
@@ -207,7 +205,7 @@ node --check static/platform.js
 .venv\Scripts\python.exe tests\semifinal_live_acceptance.py
 .venv\Scripts\python.exe tests\complex_document_acceptance.py
 .venv\Scripts\python.exe tests\extended_live_acceptance.py
-.venv\Scripts\python.exe scripts\verify_submission.py --archive ..\提交材料\赛题二ai冲冲冲.zip --integrity-only
+.venv\Scripts\python.exe scripts\verify_submission.py --archive <archive.zip> --integrity-only
 ```
 
 当前随项目提供的证据包括：
@@ -215,7 +213,7 @@ node --check static/platform.js
 - 确定性回归：**110 passed**。
 - 真实模型验收：11 个 semifinal turns、8 个复杂文档 turns、11 个扩展业务案例。
 - 对照实验：同模型、同初始数据、12 项检查条件，复赛版本 12/12 通过。
-- 提交包：129 个文件，视频约 239 秒，源码包和视频均低于 500MB，密钥扫描通过。
+- 验收清单：129 个文件，完整性、密钥扫描和 500MB 限制均通过；真实演示时长约 239 秒。
 
 报告只记录模型名、输入和业务结果，不记录真实密钥。重新运行真实验收会消耗 API 配额，并使用独立临时数据库。
 
@@ -251,18 +249,7 @@ winning-project/
 - 模型调用可能失败、超时或被限流；系统会保留实际状态，不把失败说成已保存。
 - 示例资料是虚构或比赛提供的测试数据；不要把真实客户身份证号、银行卡号或密钥放入演示环境。
 
-## 11. 提交材料
-
-初赛/复赛上传入口对应：
-
-- `提交材料/赛题二ai冲冲冲.mp4`：正式真实浏览器操作演示，H.264/AAC、1920×1080。
-- `提交材料/赛题二ai冲冲冲.zip`：源代码、环境、启动说明、设计说明、数据契约、测试证据和辅助材料。
-- `提交材料/辅助材料/DEMO.md`：视频索引和展示能力说明。
-- `提交材料/辅助材料/LedgerFlow-demo.srt`：独立字幕。
-
-旧版视频保留在提交材料目录中，不影响最终上传文件名。重新打包请先把最终视频放回项目上级的 `提交材料/`，再运行 `scripts/package_submission.py` 和 `scripts/verify_submission.py --integrity-only`。
-
-## 12. 文档导航
+## 11. 文档导航
 
 - [`作品使用说明.md`](作品使用说明.md)：从启动到复杂业务演示的逐步手册。
 - [`自主创新说明.md`](自主创新说明.md)：问题拆解、成熟方案借鉴、创新点、实验和边界。
