@@ -13,7 +13,7 @@
 | 浏览器 | Agent/Skill 创建与版本历史、文件上传与来源、文件版本更新、会话切换和 390px 移动端布局 | `tests/artifacts/semifinal-browser.json` |
 | 同模型对照 | 初赛 4/12 条件通过，复赛 12/12 条件通过；同模型、同初始账套、同批量任务 | `tests/artifacts/semifinal-comparison-before.json`、`semifinal-comparison-after.json` |
 | 清洁安装 | 从提交 ZIP 解压、新建环境、固定依赖安装、回归、HTTP 启动和真实 API 验收 | `tests/artifacts/submission-clean-verification.json` |
-| 视频 | 87.360 秒、1920×1080、H.264/AAC、真实浏览器操作录屏，完整解码和字幕校验 | 项目上级 `提交材料/辅助材料/video-verification.json` |
+| 视频 | 200.960 秒、1920×1080、H.264/AAC、真实浏览器操作录屏，完整解码和字幕校验 | 项目上级 `提交材料/辅助材料/video-verification.json` |
 
 ## 对照实验
 
