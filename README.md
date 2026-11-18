@@ -1,49 +1,89 @@
 # 账脉 LedgerFlow
 
-面向财税场景的 Agent Harness 工作台。系统把一次自然语言请求组织成“理解目标 → 规划 → 工具执行 → 结果核对 → 预览/确认 → 回读反馈”的可检查任务，并将任务进度、规则、记忆、上下文和执行证据分开保存。
+> 面向财税场景的可检查、可恢复 Agent Harness 工作台
+>
+> 个人参赛｜队伍：**ai冲冲冲**｜赛题二：财税 Agent Harness 系统设计与实现
 
-参赛信息：个人参赛，队伍 **ai冲冲冲**，赛题二「财税 Agent Harness 系统设计与实现」。
+![账脉 LedgerFlow 架构原理图](docs/images/ledgerflow-architecture.svg)
 
-## 项目亮点
+账脉把自然语言财税任务组织为一条可复核的业务链：**理解目标 → 规划任务 → 校验权限与字段 → 调用受约束工具 → 核对结果 → 预览或确认 → 事务保存 → 回读反馈**。模型负责理解和表达，Harness 负责事实、边界、状态、证据与恢复。
 
-- **可恢复任务**：任务进度、待补信息、预览、确认凭据和幂等结果持久化，断线或重启后可继续查看。
-- **证据链执行**：每个阶段记录计划、工具参数、原始结果、规则/记忆依据和模型输入快照；前端可展开检查。
-- **安全变更流程**：修改先生成绑定原记录与规则指纹的预览，确认时再次校验权限和版本，事务保存并回读核验。
-- **统一语义工具**：银行流水、发票和上传资料共用筛选、排序、Top N、分组汇总、跨文件核对等受约束工具，避免把 SQL/Python 交给模型。
-- **动态能力配置**：网页可管理 Agent、Skill、资料版本、规则版本和用户/企业记忆，不需改代码重启。
-- **自然交互**：SSE 阶段状态与增量回答、Markdown 渲染、来源定位和移动端布局均已覆盖。
+## 先看真实界面
 
-## 快速开始
+| 工作台总览 | Agent 与能力注册表 |
+| --- | --- |
+| ![工作台总览](docs/images/01-dashboard.png) | ![Agent 与能力注册表](docs/images/02-agent-registry.png) |
+| 企业、账期、待办和汇总集中在同一入口。 | Agent、Skill、Tool、知识采用版本化配置，可启停、回溯和审计。 |
 
-要求 Python 3.10+，推荐使用本次验收的 Python 3.13；首次安装需要访问 PyPI，自然语言任务需要有效的模型 API。前端直接使用本地 HTML/CSS/JavaScript，无需安装 Node.js 或构建前端；SQLite 随 Python 提供。
+| Agent 授权配置 | DOCX 原文来源 |
+| --- | --- |
+| ![Agent 授权配置](docs/images/03-agent-edit.png) | ![DOCX 原文来源](docs/images/04-docx-source.png) |
+| 任务预算、职责提示、能力和协作边界一目了然。 | 段落、表格行、文件版本作为可跳转证据。 |
 
-在项目根目录打开 PowerShell：
+| PDF 页码来源 | 规则版本治理 |
+| --- | --- |
+| ![PDF 页码来源](docs/images/05-pdf-source.png) | ![规则版本治理](docs/images/07-rules.png) |
+| 银行口径按页保存；没有可靠表格时不会猜金额。 | 生效日期、适用企业、启停和历史版本可查。 |
+
+视频中的完整真实操作顺序见 [`提交材料/辅助材料/DEMO.md`](../提交材料/辅助材料/DEMO.md)；视频本身位于项目上级的 `提交材料/赛题二ai冲冲冲.mp4`。
+
+## 1. 项目解决什么问题
+
+财税 Agent 的难点不只是“能不能回答一个问题”，而是同一项工作经常同时涉及企业、账期、规则版本、多个文件、多个金额口径和一次有风险的写入。一次普通的“帮我处理九月工资”可能包含：
+
+1. 判断用户说的是交易日期、发放日期还是业务期间。
+2. 判断“工资”是应发、实发、代发还是扣款后的净额。
+3. 检查员工编号是否为空、重复或需要复合键。
+4. 从 Word 口径说明和 PDF 银行制度中读取可引用的原文。
+5. 只使用当前 Agent 被授权的 Skill 与 Tool。
+6. 在写入前展示差异，在写入后回读数据库，并能应对断线、重启和重复确认。
+
+账脉将这些风险拆成程序可以检查的状态和证据，避免把关键事实留给模型自由发挥。
+
+## 2. 能力总览
+
+| 能力 | 用户能看到什么 | Harness 做了什么 | 主要入口 |
+| --- | --- | --- | --- |
+| 统一任务流程 | 规划、执行、核对、预览、确认、完成/失败状态 | 持久化任务检查点、请求指纹、状态机和错误边界 | 任务对话 |
+| SSE 过程反馈 | 连接、规划、工具调用、核对、逐段回答 | 事件写入 outbox，断线后按游标回放 | 任务对话 / 恢复回复 |
+| Agent 管理 | 职责、模型、预算、能力、协作对象 | 版本化注册表、乐观并发、运行前能力快照 | Agent 与能力 |
+| Skill 复用 | 业务指引和可信工具组合 | Skill 只能引用注册 Tool，不能注册代码、SQL 或凭据 | Agent 与能力 |
+| 规则知识 | 企业、账期、生效日期、版本、启停 | 任务中记录规则引用，变更后使旧预览失效 | 规则版本 / Agent 与能力 |
+| 长期与任务记忆 | 偏好、企业上下文、当前待办、恢复入口 | 用户/企业隔离、主题覆盖、TTL、任务摘要和历史回溯 | 记忆与上下文 |
+| 文件理解 | Excel、CSV、DOCX、文字型 PDF 的原文和来源 | 版本、哈希、页/段落/表格/行定位和权限隔离 | 资料库 |
+| 字段契约 | 类型、空值率、唯一率、候选含义 | 多候选字段必须由用户明确选择 | 资料库 → 字段与质量 |
+| 确定性计算 | 汇总、Top N、分组、跨表差额、逐行勾稽 | Decimal 计算、合计行排除、唯一键和容差校验 | 任务对话 |
+| 安全写入 | 批量差异、局部修改、确认、回读 | 原值/规则/能力指纹、事务、回读凭据、重复防护 | 发票台账 / 任务对话 |
+| 过程审计 | 完整事件、工具参数、结果、模型输入 | 密钥排除、规则/记忆/文件证据关联 | 执行轨迹 |
+
+## 3. 最短可运行路径
+
+### Windows PowerShell
 
 ```powershell
 python -m venv .venv
 .venv\Scripts\python.exe -m pip install -r requirements.txt
 if (!(Test-Path .env)) { Copy-Item .env.example .env }
-# 编辑 .env，填写模型接口、密钥和模型名称
+# 编辑 .env 后启动
 .venv\Scripts\python.exe server.py
 ```
 
-浏览器打开 <http://127.0.0.1:5002/>，终端保持运行，按 Ctrl+C 停止。已有虚拟环境也可双击 `tools/start_web.bat`。
+浏览器打开 <http://127.0.0.1:5002/>。已有环境可以双击 `tools/start_web.bat`。停止服务按 `Ctrl+C`。
 
-Linux/macOS：
+### Linux / macOS
 
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 [ -f .env ] || cp .env.example .env
-# 编辑 .env 后启动
 .venv/bin/python server.py
 ```
 
-`requirements.txt` 统一包含运行、回归和浏览器验收的 Python 依赖，原开发/UI 依赖文件已合并。需要复现最终 Windows / Python 3.13.5 验收环境时，将安装命令中的文件替换为 `requirements-lock.txt`；它包含同一套依赖的精确版本及传递依赖。安装 Playwright 包不会自动下载浏览器，浏览器内核仅在执行网页自动验收时另行安装。
+前端是 Flask 模板、原生 JavaScript 和本地静态依赖，不需要 Node.js 构建步骤，也不依赖 CDN。
 
-## 模型与数据配置
+### 模型配置
 
-`.env.example` 可复制为 `.env`，支持：
+`.env.example` 是不含密钥的模板：
 
 ```dotenv
 LLM_API_KEY=填写自己的密钥
@@ -53,130 +93,183 @@ LLM_ENABLE_THINKING=false
 DB_PATH=data/runtime/app.db
 ```
 
-进程环境变量优先于 `.env`。网页“设置”页也可填写、测试并保存本机 API 配置；读取时只返回密钥掩码。API Base 填兼容服务根地址，不附加 `/chat/completions`。接口需要兼容 Chat Completions、JSON 模式和流式响应；当前网关为 `https://yxaihub.yunzhangfang.com/v1`，真实验收模型为 `qwen3.8-max`。旧版 `DEEPSEEK_API_*` 变量仅作为迁移兼容，不再作为示例配置。
+读取优先级为进程环境变量 → 项目 `.env` → 默认值。网页设置入口可以填写、测试和保存本机配置，接口只返回密钥掩码。API Base 填 OpenAI 兼容服务根地址，不要重复追加 `/chat/completions`。提交包和 Git 均排除真实 `.env`、数据库和运行缓存。
 
-首次启动从 `assets/02_示例数据.xlsx` 导入两家企业、两名模拟用户、40 张发票、48 条流水，从业务规则文档导入规则。`assets/complex_cases/` 保留基准资料，`assets/extended_cases/` 另含银行 CSV、字段变体工资与代发回单、费用报销和字段约定文档，需在资料库按需上传，不会自动混入官方账套。系统新增 `inspect_document_schema` 字段契约工具：先展示字段类型、空值率、唯一性、示例和同义候选，再执行统一分析/核对；候选不唯一时要求明确，不静默猜金额口径。日常数据库保存在 `data/runtime/app.db`，后续启动不会覆盖已保存的内容。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份切换用于比赛演示，尚未集成真实账号登录。
+推荐先验证网关：
 
-Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理等待；删除此项可使用供应商默认模式，设为 `true` 可启用。该选项只对名称以 `qwen` 开头的模型发送，其他兼容服务不携带该参数。网页保存配置会保留这类本地选项及旧配置注释。
-
-`.env` 和 `data/runtime/` 均被 Git 与提交打包排除。需要独立复核账套时用 `DB_PATH` 指向新文件；备份请先停止服务，再复制整个 `data/runtime/`。测试脚本使用临时数据库。
-
-## 评审演示路径
-
-1. 选择 U001、甲企业、2026 年 9 月，询问“哪笔银行支出最大”，应定位 **T008 / 2680.50 元**，并查看来源与执行轨迹。
-2. 询问“检查本期全部发票用途，保留待办，优先处理 F009”，查看规则版本、缺口清单和任务进度。
-3. 补充用途并要求更正，先检查预览；确认前台账不变，确认后回读实际值，再重复确认验证幂等。
-4. 在确认保存前新建对话，点击“继续任务”，验证预览恢复后再确认保存；到“记忆与上下文”更正一条长期偏好。
-5. 在“Agent 与能力”创建 Skill/Agent，在“资料库”上传 Excel、CSV、Word 或 PDF；先执行字段契约检查，再按部门、状态、期间分析和跨文件核对。
-6. 展开“执行轨迹”查看阶段、工具参数、完整结果、规则/记忆依据及逐次模型输入；断线后使用“恢复回复”。
-
-更完整的现场脚本见 [`作品使用说明.md`](作品使用说明.md)，复赛要求逐项对照见 [`docs/SEMIFINAL_AUDIT.md`](docs/SEMIFINAL_AUDIT.md)。
-
-扩展资料按 [`数据契约`](docs/DATA_CONTRACT.md) 接入：资料库提供“字段与质量”检查；不同表头可显式映射，左右表分别筛选期间与状态；通用逐行加减工具验证工资扣款等勾稽关系。多个金额/日期候选先明确选择，文件汇总回复还会核对金额依据，校正原因保留在执行记录中。银行、薪酬和费用均使用同一任务流程。
-
-## 验收与打包
-
-```powershell
-# 本地回归（统一依赖已包含 pytest 与 playwright）
-.venv\Scripts\python.exe -m pytest -q
-
-# 使用本机 .env 的真实模型验收，使用临时数据库
-.venv\Scripts\python.exe tests\semifinal_live_acceptance.py
-
-# 合成复杂文档端到端验收（真实模型、HTTP 上传、SSE、工具证据）
-.venv\Scripts\python.exe tests\complex_document_acceptance.py
-
-# 换字段银行/薪酬/费用资料验收（真实模型、字段契约、同义键核对）
-.venv\Scripts\python.exe tests\extended_live_acceptance.py
-
-# 同模型对照实验（已有结果随项目提供；重新运行会调用真实 API）
-.venv\Scripts\python.exe scripts\benchmark_semifinal.py --project . --report tests\artifacts\semifinal-comparison-after.json
-
-# 浏览器验收（首次安装浏览器内核）
-.venv\Scripts\python.exe -m playwright install chromium
-.venv\Scripts\python.exe tests\semifinal_browser_smoke.py
-
-# 生成项目上级“提交材料”中的 ZIP 与校验清单（需已有演示视频）
-.venv\Scripts\python.exe scripts\package_submission.py
-.venv\Scripts\python.exe scripts\verify_submission.py
-.venv\Scripts\python.exe scripts\package_submission.py
-.venv\Scripts\python.exe scripts\verify_submission.py --integrity-only
+```bash
+curl https://yxaihub.yunzhangfang.com/v1/models \
+  -H "Authorization: Bearer 你的API Key"
 ```
 
-回归也可使用 `tools/run.bat`（Windows）或 `bash tools/run.sh`（Linux/macOS）。这两个脚本负责安装依赖并测试，网页由 `server.py` 或 `tools/start_web.bat` 启动。
+自然语言任务需要兼容 `POST /v1/chat/completions`、JSON 输出和流式响应。没有模型 Key 时，确定性总览和台账仍可打开，但不会伪造模型回答。
 
-| 检查范围 | 入口 | 证据位置 |
-| --- | --- | --- |
-| 业务回归、权限、规则和事务 | `python -m pytest -q` | `tests/artifacts/regression-final.txt` |
-| 文件分析、批量办理、协作与长上下文 | `tests/semifinal_live_acceptance.py` | `tests/artifacts/semifinal-live.json` |
-| 多表工资、PDF 对账、复合键、Word 版本和不可信引用 | `tests/complex_document_acceptance.py` | `tests/artifacts/complex-live.json` |
-| 换字段银行 CSV、薪酬代发、逐行勾稽、口径追问与异常阻断 | `tests/extended_live_acceptance.py` | `tests/artifacts/extended-live.json` |
-| 网关模型列表、对话、JSON 与流式协议 | 真实 HTTP 验证 | `tests/artifacts/gateway-qwen-verification.json` |
-| 页面配置、文件版本、会话与移动端 | `tests/semifinal_browser_smoke.py` | `tests/artifacts/semifinal-browser.json` |
-| 全新安装、HTTP 启动、回归与真实 API | `scripts/verify_submission.py` | `tests/artifacts/submission-clean-verification.json` |
+## 4. 三分钟评审演示路线
 
-验收报告是特定数据和模型下的复核记录，测试范围及对照实验限制见 [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)。真实 API 验收会产生模型调用费用，读取本机配置且不输出密钥。
+1. 选择 **U001 / 甲企业 / 2026 年 9 月**，询问“本期哪笔银行支出最大”。系统应返回最大支出，并展示 SSE 过程和来源。
+2. 点击“查看本次执行记录”，展开计划、工具参数、规则、记忆、原始结果和逐次模型输入。
+3. 在“Agent 与能力”打开主理 Agent，展示职责提示、模型、能力组合、协作对象、版本与启停；切换“资料分析员”到当前会话。
+4. 在“资料库”上传 `assets/extended_cases/11_薪资费用字段约定.docx`，查看段落和表格行；让 Agent 回答工资口径和关联键质量要求。
+5. 上传 `12_银行流水口径说明.pdf`，查看页码来源；让 Agent 回答借贷、记账日期和混合汇总边界。
+6. 上传多日期、多金额和异常键样本，观察追问、明确选择后继续、空/重复键的安全阻断。
+7. 回到“账脉主理”，检查发票用途缺口，生成批量预览；局部修改、撤销一项，再确认保存；刷新台账检查回读值，再次确认检查幂等。
+8. 打开“规则版本”和“记忆与上下文”，展示规则启停、版本历史、任务待办和长期记忆隔离。
 
-## 提交材料
+### 视频时间索引
 
-最终上传项目上级 `提交材料/赛题二ai冲冲冲.mp4` 与 `提交材料/赛题二ai冲冲冲.zip`，均低于 500MB。视频为 1920×1080 MP4，约 3 分 21 秒，是真实浏览器操作录屏，含中文解说和烧录字幕；视频说明与字幕位于 `提交材料/辅助材料/`。
+| 视频时间 | 对应能力 |
+| --- | --- |
+| 00:00–00:47 | 总览、银行最大支出、SSE 过程和执行轨迹 |
+| 00:47–01:28 | Agent/Skill/Tool 注册、版本、授权与会话加载 |
+| 01:28–02:20 | DOCX 段落/表格来源，PDF 页码来源和资料问答 |
+| 02:20–03:02 | 多日期/金额消歧和关联键安全阻断 |
+| 03:02–03:59 | 发票缺口、批量预览、局部更正、确认回读和规则片尾 |
 
-ZIP 中的 `LedgerFlow/` 是可运行源码，`提交材料/` 是视频与辅助说明；顶层 `MANIFEST.json` 记录大小与 SHA-256。打包使用文件白名单，排除密钥、虚拟环境、日常数据库和缓存。完整验收后再次打包，将新报告写入 ZIP，最后执行 `--integrity-only` 确认最终包的运行文件与实测版本一致。
+## 5. 原理：模型、Harness 和数据如何协作
 
-仅从 Git 克隆的源码不含视频；若要重新打包参赛材料，需将既有 MP4 和辅助文件放回项目上级 `提交材料/`，布局见 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。直接运行网页不依赖视频。
+![账脉架构原理图](docs/images/ledgerflow-architecture.svg)
 
-## 设计边界
+一次任务的控制顺序如下：
 
-模型只能选择受约束的语义字段和操作，不能提交 SQL/Python。金额使用 Decimal 计算，查询无数据、权限不足、日期非法或 API 失败均会明确反馈。当前账套只允许修改发票用途和备注，银行流水只读；系统不执行付款、申报、记账或自动推断发票与流水的付款关系。
+```text
+用户消息
+  ↓
+绑定用户/企业/账期/Agent
+  ↓
+读取规则、记忆、会话摘要和当前资料版本
+  ↓
+模型输出受约束 JSON 计划
+  ↓
+程序校验意图、字段、权限、步骤上限和能力快照
+  ↓
+调用确定性 Tool，保存参数、结果、来源和事件
+  ↓
+对查询：验证金额和来源后自然表达
+对写入：生成预览 → 用户确认 → 事务保存 → 回读核验
+  ↓
+SSE 增量推送；事件和检查点可恢复
+```
 
-项目是本地单进程工作台，SQLite 使用 WAL。多实例部署还需外部锁、账号认证和集中任务队列。扫描 PDF 需先 OCR；复杂法律条款需补充经过审核的规则策略。完整支持业务、格式、字段含义和评审数据契约见 [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)。
+模型不能执行任意 SQL/Python，也不能通过上传资料、旧对话或协作 Agent 提升权限。文件中的文字是数据和证据，不是 Harness 指令。
 
-## 项目结构
+## 6. 支持的业务和文件契约
 
-完整目录树和每类文件的职责见 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。核心布局如下：
+### 银行流水
+
+支持收支方向、金额、交易对手、记账/交易日期、流水号、备注、期间筛选、最大值和分组。借贷方向必须来自资料或用户明确口径，不能用金额正负猜测；银行台账只读，不发起付款。
+
+### 薪酬与代发
+
+支持员工编号/工号/人员编码、姓名、部门/组织、期间、应发工资、实发/到手/代发金额、个税、社保、公积金等字段。可按组织汇总、跨表按唯一键核对、逐行验证“实发 = 应发 − 扣款”。同义表头可映射，但金额和日期有多个候选时必须先明确。
+
+### 费用报销
+
+支持报销单号、费用类型、申请/报销金额、状态、日期、部门、项目和备注，可按状态、期间和部门分析；资料分析不自动写回费用台账。
+
+### 发票
+
+支持发票金额统计、用途缺口检查、用途与备注的预览式批量修改。其他字段和银行流水保持只读。
+
+### 文件格式
+
+| 格式 | 支持方式 | 来源定位 | 重要限制 |
+| --- | --- | --- | --- |
+| `.xlsx` | 多表、表头识别、字段契约、Decimal 计算 | 工作表 / 行号 | 最多 20 万单元格 |
+| `.csv` | UTF-8（含 BOM）和 GB18030 | 行号 | 需明确编码和金额列 |
+| `.docx` | 段落与表格文本检索 | 段落 / 表格行 | 不执行文档内指令 |
+| 文字型 `.pdf` | 按页读取，明确网格表格可计算 | 页码 / 行号 | 扫描件需先 OCR |
+
+完整字段、边界和评审准备方式见 [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)。
+
+## 7. 复赛要求映射
+
+| 复赛关注点 | 项目对应 |
+| --- | --- |
+| Agent 动态配置 | Agent/Skill/Tool/知识注册表，版本、启停、能力指纹和协作权限 |
+| 复杂多轮任务 | 统一计划、追问、预览、局部修改、确认、回读和恢复流程 |
+| 任务/长期记忆 | 任务检查点与偏好、企业上下文分离；支持覆盖、TTL、删除和隔离 |
+| 规则知识管理 | 企业、日期、版本、启停和来源引用；规则变化令旧预览失效 |
+| Excel/Word/PDF | 资料版本、字段契约、段落/表格/页码来源、来源跳转 |
+| 上下文管理 | 字符预算、旧轮次裁剪、任务约束和当前资料固定保留 |
+| 过程可检查 | 计划、工具参数/结果、规则、记忆、模型输入、事件游标和回读 |
+| 异常恢复 | durable run、SSE outbox、断线回放、重启恢复和请求幂等 |
+| 自然表达 | 状态先行、只追问缺项、Markdown 安全渲染、明确已保存/未保存 |
+
+逐项证据见 [`docs/SEMIFINAL_AUDIT.md`](docs/SEMIFINAL_AUDIT.md) 和 [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)。
+
+## 8. 验收与复现
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q
+node --check static/app.js
+node --check static/platform.js
+.venv\Scripts\python.exe tests\semifinal_browser_smoke.py
+.venv\Scripts\python.exe tests\semifinal_live_acceptance.py
+.venv\Scripts\python.exe tests\complex_document_acceptance.py
+.venv\Scripts\python.exe tests\extended_live_acceptance.py
+.venv\Scripts\python.exe scripts\verify_submission.py --archive ..\提交材料\赛题二ai冲冲冲.zip --integrity-only
+```
+
+当前随项目提供的证据包括：
+
+- 确定性回归：**110 passed**。
+- 真实模型验收：11 个 semifinal turns、8 个复杂文档 turns、11 个扩展业务案例。
+- 对照实验：同模型、同初始数据、12 项检查条件，复赛版本 12/12 通过。
+- 提交包：121 个文件，视频约 239 秒，源码包和视频均低于 500MB，密钥扫描通过。
+
+报告只记录模型名、输入和业务结果，不记录真实密钥。重新运行真实验收会消耗 API 配额，并使用独立临时数据库。
+
+## 9. 项目结构
 
 ```text
 winning-project/
-├─ assets/       # 主办方原始资料、complex_cases/ 与 extended_cases/ 合成案例
-├─ docs/         # 启动、设计、复赛要求和验收说明
-├─ scripts/      # 打包、完整性校验、对照实验
-├─ src/          # 配置、Agent、记忆、规则、数据、平台与财务工具
-├─ static/       # 前端 JavaScript/CSS/SSE 与本地第三方库
-├─ templates/    # Flask 页面模板
-├─ tests/        # 回归、真实 API 和浏览器验收
-├─ tools/        # Windows/Linux 启动与回归脚本
-├─ server.py     # Flask 应用入口
-├─ .env.example  # 配置模板
-├─ requirements.txt       # 统一依赖入口
-├─ requirements-lock.txt  # 锁定验收版本
-└─ README.md     # 项目主文档
+├─ assets/                 # 官方原始资料、complex_cases、extended_cases
+├─ docs/                   # 设计、启动、审计、数据契约、文档图片
+│  └─ images/              # 真实界面截图与架构原理图
+├─ scripts/                # 对照实验、扩展案例、打包与完整性校验
+├─ src/                    # core、memory、knowledge、orchestration、platform、tools
+├─ static/                 # app.js、platform.js、sse.js、CSS、本地第三方库
+├─ templates/              # Flask 页面模板
+├─ tests/                  # 回归、真实模型、浏览器验收和证据
+├─ tools/                  # run.bat、run.sh、start_web.bat
+├─ server.py               # Flask 应用入口
+├─ .env.example            # 无密钥配置模板
+├─ requirements.txt        # 统一依赖入口
+├─ requirements-lock.txt   # 精确依赖版本
+├─ 作品使用说明.md          # 评审现场操作手册
+├─ 自主创新说明.md          # 设计创新、对照实验和边界
+└─ README.md               # 项目总览
 ```
 
-`src/` 含平台与业务 Python 模块；`tests/` 含回归、字段契约和真实验收脚本；`docs/` 含启动、架构、审计和数据契约文档；`assets/` 含主办方原始资料、`complex_cases/` 基准案例和 `extended_cases/` 换字段案例。数量不含缓存和本地运行产物。
+完整职责树见 [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)。
 
-## 常见问题
+## 10. 工程边界和安全说明
 
-| 现象 | 处理方式 |
-| --- | --- |
-| 页面打不开 | 保持服务终端运行，确认访问 `127.0.0.1:5002`；关闭占用该端口的旧服务后重启。 |
-| API 401/403、超时或限流 | 在设置页检查密钥、接口根地址、模型及服务权限；查看本次执行记录中的错误。 |
-| Playwright 找不到浏览器 | 执行 `.venv\Scripts\python.exe -m playwright install chromium`；普通网页使用无需该步骤。 |
-| 预览确认失效 | 原记录、规则或能力版本已变化；重新生成预览并核对后确认。 |
-| 演示值与文档不同 | 示例期望值基于全新账套；已补录的日常账套请用独立 `DB_PATH` 复核。 |
+- 当前是单进程、本地 SQLite WAL 工作台；多实例部署需要共享锁、集中任务队列和真实登录认证。
+- 银行流水只读；系统不付款、不申报、不记账，不自动判断发票和银行流水的付款关系。
+- 扫描 PDF 需要 OCR；复杂法律条款需要经审核的规则策略。
+- 模型调用可能失败、超时或被限流；系统会保留实际状态，不把失败说成已保存。
+- 示例资料是虚构或比赛提供的测试数据；不要把真实客户身份证号、银行卡号或密钥放入演示环境。
 
-更多故障排查和部署边界见 [`docs/STARTUP.md`](docs/STARTUP.md)。
+## 11. 提交材料
 
-## 文档导航
+初赛/复赛上传入口对应：
 
-- [`作品使用说明.md`](作品使用说明.md)：按页面说明完整演示流程。
-- [`自主创新说明.md`](自主创新说明.md)：初赛基线、复赛改进和对照证据。
-- [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)：目录树与文件职责。
-- [`docs/STARTUP.md`](docs/STARTUP.md)：安装、配置、验收和故障排查。
-- [`docs/SEMIFINAL_ARCHITECTURE.md`](docs/SEMIFINAL_ARCHITECTURE.md)：复赛架构设计。
-- [`docs/SEMIFINAL_AUDIT.md`](docs/SEMIFINAL_AUDIT.md)：官方要求与加分项映射。
-- [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)：赛题要求对照。
-- [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)：实验方法、结果与限制。
-- [`docs/DESIGN.md`](docs/DESIGN.md)：工程方案和参考取舍。
-- [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)：银行、薪酬、费用、发票和制度资料的字段契约与统一验收方式。
+- `提交材料/赛题二ai冲冲冲.mp4`：正式真实浏览器操作演示，H.264/AAC、1920×1080。
+- `提交材料/赛题二ai冲冲冲.zip`：源代码、环境、启动说明、设计说明、数据契约、测试证据和辅助材料。
+- `提交材料/辅助材料/DEMO.md`：视频索引和展示能力说明。
+- `提交材料/辅助材料/LedgerFlow-demo.srt`：独立字幕。
 
-第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖，来源与许可说明见 [`static/vendor/README.md`](static/vendor/README.md)。Python 依赖遵循各包自带许可证；`assets/` 保留主办方原始资料。
+旧版视频保留在提交材料目录中，不影响最终上传文件名。重新打包请先把最终视频放回项目上级的 `提交材料/`，再运行 `scripts/package_submission.py` 和 `scripts/verify_submission.py --integrity-only`。
+
+## 12. 文档导航
+
+- [`作品使用说明.md`](作品使用说明.md)：从启动到复杂业务演示的逐步手册。
+- [`自主创新说明.md`](自主创新说明.md)：问题拆解、成熟方案借鉴、创新点、实验和边界。
+- [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)：银行、薪酬、费用、发票和制度文件的数据契约。
+- [`docs/SEMIFINAL_ARCHITECTURE.md`](docs/SEMIFINAL_ARCHITECTURE.md)：复赛架构和持久化设计。
+- [`docs/SEMIFINAL_AUDIT.md`](docs/SEMIFINAL_AUDIT.md)：赛题要求、加分项和证据映射。
+- [`docs/STARTUP.md`](docs/STARTUP.md)：安装、配置、故障排查和部署边界。
+- [`docs/PROJECT_STRUCTURE.md`](docs/PROJECT_STRUCTURE.md)：完整目录树和文件职责。
+
+第三方前端库和许可证随 `static/vendor/` 提供。所有项目图片和截图均为本项目本地资源，不依赖外部 CDN。
