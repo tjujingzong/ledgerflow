@@ -31,7 +31,7 @@ class TaskService:
     WRITE_KINDS = {"purpose", "remark"}
     READ_TOOLS = {'query_invoice_amounts', 'query_bank_stats', 'query_all_amounts',
                   'check_purpose_compliance', 'analyze_finance', 'check_user_permission',
-                  'search_documents', 'read_document', 'analyze_document', 'compare_documents', 'search_knowledge', 'read_conversation'}
+                  'search_documents', 'inspect_document_schema', 'validate_document_rows', 'read_document', 'analyze_document', 'compare_documents', 'search_knowledge', 'read_conversation'}
 
     def __init__(self, db):
         self.db = db

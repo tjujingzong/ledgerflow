@@ -10,12 +10,265 @@ from pathlib import Path
 import re
 import uuid
 from zipfile import ZipFile, BadZipFile
+import csv
+import io
 from src.core.errors import TaskError
 from src.platform.registry import Registry, dumps, stamp
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_CELLS = 200000
 MAX_CHARS = 3000000
+
+# A small, auditable vocabulary shared by schema discovery and table analysis.
+# It deliberately contains business terms rather than trying to translate every
+# possible header.  A header is only resolved automatically when one candidate
+# remains; ambiguous candidates are returned to the model/user for confirmation.
+FIELD_CONTRACT = {
+    'employee_id': {
+        'label': '员工/人员唯一编号',
+        'aliases': ['员工编号', '工号', '人员编码', '员工代码', '人员编号', '职工编号'],
+        'meaning': '用于工资、代发回单和人员明细的关联键；应在同一业务批次内唯一。',
+    },
+    'employee_name': {
+        'label': '员工姓名',
+        'aliases': ['员工姓名', '姓名', '人员姓名', '职工姓名'],
+        'meaning': '人员展示名称；同名人员不能替代唯一编号。',
+    },
+    'department': {
+        'label': '部门/组织',
+        'aliases': ['部门', '所属部门', '组织', '所属组织', '成本中心', '部门名称'],
+        'meaning': '用于部门或成本中心分组汇总。',
+    },
+    'period': {
+        'label': '账期/期间',
+        'aliases': ['账期', '期间', '工资月份', '所属月份', '结算期间'],
+        'meaning': '业务归属期间；不能用发薪日期替代。',
+    },
+    'date': {
+        'label': '业务日期',
+        'aliases': ['日期', '交易日期', '记账日期', '发生日期', '业务日期', '开票日期', '报销日期', '发薪日期', '发放日期'],
+        'meaning': '用于时间范围筛选；同一份资料若有多种日期需明确口径。',
+    },
+    'gross_pay': {
+        'label': '应发/税前工资',
+        'aliases': ['应发', '应发金额', '应发工资', '税前工资', '应付工资', '工资总额'],
+        'meaning': '扣除个税、社保、公积金前的工资口径。',
+    },
+    'net_pay': {
+        'label': '实发/到手工资',
+        'aliases': ['实发', '实发金额', '实发工资', '到手工资', '应付实发', '代发金额', '发放金额'],
+        'meaning': '员工实际收到或银行代发的金额；与应发、扣款分开。',
+    },
+    'tax': {
+        'label': '个人所得税',
+        'aliases': ['个税', '个人所得税', '所得税', '代扣个税'],
+        'meaning': '工资扣缴的个人所得税。',
+    },
+    'social_security': {
+        'label': '社保扣款',
+        'aliases': ['社保', '社保扣款', '五险', '养老医疗社保'],
+        'meaning': '社会保险个人承担或扣款金额，需与单位承担额区分。',
+    },
+    'housing_fund': {
+        'label': '公积金扣款',
+        'aliases': ['公积金', '公积金扣款', '住房公积金'],
+        'meaning': '住房公积金个人承担或扣款金额，需与单位承担额区分。',
+    },
+    'expense_amount': {
+        'label': '费用/报销金额',
+        'aliases': ['报销金额', '费用金额', '含税金额', '报销款', '申请金额', '费用合计'],
+        'meaning': '费用或报销业务金额；是否含税以资料字段和规则为准。',
+    },
+    'invoice_total': {
+        'label': '发票价税合计',
+        'aliases': ['价税合计', '含税合计', '发票金额', '价税合计金额'],
+        'meaning': '发票含税总额；不等同于不含税金额或税额。',
+    },
+    'amount': {
+        'label': '通用金额',
+        'aliases': ['金额', '交易金额', '发生额', '收支金额', '数额'],
+        'meaning': '资料中未进一步限定业务含义的金额列，使用前需确认口径。',
+    },
+    'direction': {
+        'label': '收支方向',
+        'aliases': ['收支方向', '借贷标志', '交易类型', '收支类型', '借贷方向'],
+        'meaning': '银行流水收入/支出方向；不能用金额正负替代。',
+    },
+    'counterparty': {
+        'label': '交易对手/往来单位',
+        'aliases': ['对方户名', '对方名称', '收款方', '付款方', '交易对手', '往来单位'],
+        'meaning': '银行或业务往来的对方主体，用于展示或分组。',
+    },
+    'status': {
+        'label': '审批/付款状态',
+        'aliases': ['状态', '审批状态', '付款状态', '报销状态', '审核状态'],
+        'meaning': '业务流转状态；筛选前应明确“已审批/已付款”等具体值。',
+    },
+    'expense_type': {
+        'label': '费用类型',
+        'aliases': ['费用类型', '费用类别', '报销类别', '支出类别'],
+        'meaning': '费用业务分类，用于分类汇总。',
+    },
+    'record_id': {
+        'label': '业务记录编号',
+        'aliases': ['流水号', '交易编号', '凭证号', '报销单号', '费用单号', '发票号码', '单据编号'],
+        'meaning': '业务记录自身编号；跨文件核对优先使用稳定且唯一的业务编号。',
+    },
+}
+
+
+def _norm_header(value):
+    return re.sub(r'[\s_\-—（）()：:./\\]', '', str(value or '')).casefold()
+
+
+FIELD_ALIASES = {}
+for _canonical, _spec in FIELD_CONTRACT.items():
+    for _alias in [_canonical, *_spec['aliases']]:
+        FIELD_ALIASES.setdefault(_norm_header(_alias), set()).add(_canonical)
+
+
+def canonical_candidates(header):
+    """Return conservative canonical meanings for one raw column name."""
+    value = _norm_header(header)
+    exact = FIELD_ALIASES.get(value, set())
+    if exact:
+        return sorted(exact)
+    if not value:
+        return []
+    # Substring matching is only used for long, specific aliases.  This helps
+    # with headers such as “本月实发工资（元）” without mapping a bare “金额”.
+    found = set()
+    for alias, meanings in FIELD_ALIASES.items():
+        if len(alias) >= 3 and alias in value:
+            found.update(meanings)
+    return sorted(found)
+
+
+def infer_type(values):
+    nonempty = [v for v in values if v is not None and str(v).strip()]
+    if not nonempty:
+        return 'empty'
+    numeric = 0
+    dates = 0
+    for value in nonempty[:200]:
+        try:
+            number(value)
+            numeric += 1
+        except TaskError:
+            try:
+                date.fromisoformat(str(value)[:10])
+                dates += 1
+            except ValueError:
+                pass
+    if numeric == len(nonempty[:200]):
+        return 'number'
+    if dates >= max(1, int(len(nonempty[:200]) * .7)):
+        return 'date'
+    return 'text'
+
+
+def table_schema(table):
+    rows = [row for row in table.get('rows', []) if not summary_row(row)]
+    candidate_columns = defaultdict(list)
+    for header in table.get('headers', []):
+        for candidate in canonical_candidates(header):
+            candidate_columns[candidate].append(header)
+    profiles = []
+    for header in table.get('headers', []):
+        values = [row.get('values', {}).get(header) for row in rows]
+        nonempty = [v for v in values if v is not None and str(v).strip()]
+        examples = []
+        for value in nonempty:
+            value = scalar(value)
+            if value not in examples:
+                examples.append(value)
+            if len(examples) == 3:
+                break
+        candidates = canonical_candidates(header)
+        profiles.append({
+            'name': header,
+            'inferredType': 'text' if set(candidates) & {'employee_id', 'record_id'} else infer_type(values),
+            'rowCount': len(rows),
+            'nonEmpty': len(nonempty),
+            'nullRate': round((len(values) - len(nonempty)) / max(1, len(values)), 4),
+            'uniqueRate': round(len({str(v) for v in nonempty}) / max(1, len(nonempty)), 4),
+            'duplicateCount': len(nonempty) - len({str(v) for v in nonempty}),
+            'examples': examples,
+            'canonicalCandidates': candidates,
+            'ambiguous': len(candidates) > 1 or any(len(candidate_columns[c]) > 1 for c in candidates),
+        })
+    return profiles
+
+
+def resolve_column(headers, requested, role='字段'):
+    """Resolve a raw or canonical field only when the result is unambiguous."""
+    if not isinstance(requested, str) or not requested.strip():
+        raise TaskError(f'{role}必须是非空的原文列名或契约字段。')
+    if requested in headers:
+        return requested
+    meanings = set(FIELD_ALIASES.get(_norm_header(requested), set()))
+    if not meanings:
+        raise TaskError(f'{role}“{requested}”不在原文表头中，请先检查资料字段清单。')
+    matches = [header for header in headers if meanings.intersection(canonical_candidates(header))]
+    if len(matches) != 1:
+        raise TaskError(f'{role}“{requested}”存在多个候选字段：{", ".join(matches) or "无"}；请明确原文列名。')
+    return matches[0]
+
+
+def filter_rows(table, filters):
+    """Compile bounded predicates once and keep dates, IDs and money distinct."""
+    if filters is None:
+        filters = []
+    if not isinstance(filters, list) or len(filters) > 12:
+        raise TaskError('筛选条件至多12项。')
+    compiled = []
+    for item in filters:
+        if (not isinstance(item, dict) or set(item) - {'field', 'op', 'value'} or
+                item.get('op') not in {'eq', 'ne', 'contains', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'}):
+            raise TaskError('筛选列或操作符无效。')
+        field = resolve_column(table['headers'], item.get('field'), '筛选列')
+        op, target = item['op'], item.get('value')
+        if op not in {'empty', 'not_empty'} and target is None:
+            raise TaskError('筛选比较值不可为空；检查空值请使用empty。')
+        kind = infer_type([row['values'].get(field) for row in table['rows'] if not summary_row(row)])
+        # Numeric identifiers must retain leading zeroes and exact text.
+        if any(name in canonical_candidates(field) for name in {'employee_id', 'record_id'}):
+            kind = 'text'
+        def coerce(value, kind=kind):
+            if kind == 'date':
+                try:
+                    return date.fromisoformat(str(value)[:10])
+                except (ValueError, TypeError):
+                    raise TaskError(f'日期筛选值无效：{str(value)[:40]}；请使用YYYY-MM-DD。')
+            if kind == 'number':
+                return number(value)
+            return str(value)
+        expected = coerce(target) if op not in {'empty', 'not_empty', 'contains'} else target
+        compiled.append((field, op, expected, coerce))
+    def matches(row):
+        for field, op, expected, coerce in compiled:
+            raw = row['values'].get(field)
+            empty = raw is None or not str(raw).strip()
+            if op in {'empty', 'not_empty'}:
+                passed = empty if op == 'empty' else not empty
+            elif empty:
+                passed = False  # Missing values never become zero or a date.
+            elif op == 'contains':
+                passed = str(expected) in str(raw)
+            else:
+                try:
+                    actual = coerce(raw)
+                except TaskError:
+                    if summary_row(row):
+                        return False
+                    raise
+                passed = {'eq': lambda: actual == expected, 'ne': lambda: actual != expected,
+                          'gt': lambda: actual > expected, 'gte': lambda: actual >= expected,
+                          'lt': lambda: actual < expected, 'lte': lambda: actual <= expected}[op]()
+            if not passed:
+                return False
+        return True
+    return [row for row in table['rows'] if matches(row)]
 
 
 def tokens(text):
@@ -180,6 +433,55 @@ def parse(content, extension):
             tables.append({'id': f'table_{index}', 'name': f'表格{index}', 'headers': headers, 'rows': records})
             for i, row in enumerate(raw, 1):
                 chunks.append({'locator': {'table': index, 'row': i}, 'text': ' | '.join(row)})
+    elif extension == 'csv':
+        # CSV is intentionally treated like a single spreadsheet table.  We
+        # accept UTF-8 (with BOM) and the common mainland GB18030 export so a
+        # reviewer can bring a bank/payroll export without converting it first.
+        try:
+            text = content.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            try:
+                text = content.decode('gb18030')
+            except UnicodeDecodeError:
+                raise TaskError('CSV编码无法识别，请保存为UTF-8或GB18030。')
+        if len(text) > MAX_CHARS:
+            raise TaskError('CSV文字总量过大，请拆分上传。')
+        rows, cells = [], 0
+        try:
+            reader = csv.reader(io.StringIO(text, newline=''), strict=True)
+            previous_end = 0
+            for values in reader:
+                index = previous_end + 1  # Physical start line, even for quoted newlines.
+                previous_end = reader.line_num
+                cells += len(values)
+                if reader.line_num > 30000 or len(values) > 200 or cells > MAX_CELLS:
+                    raise TaskError('CSV超过30000行、200列或20万个单元格，请拆分上传。')
+                if any(value.strip() for value in values):
+                    rows.append((index, [value.strip() or None for value in values]))
+        except csv.Error:
+            raise TaskError('CSV格式损坏，请检查引号和分隔符。')
+        if rows:
+            chosen = header_index(rows)
+            header_row, values = rows[chosen]
+            if chosen:
+                warnings.append({'headerRow': header_row,
+                                 'note': f'CSV表头定位在第{header_row}行，前面的标题行不参与计算；请核对字段清单。'})
+            headers, seen = [], Counter()
+            for index, value in enumerate(values):
+                base = str(value).strip() if value is not None else f'列{index + 1}'
+                seen[base] += 1
+                headers.append(base if seen[base] == 1 else f'{base}_{seen[base]}')
+            if any(len(row) > len(headers) and any(v is not None for v in row[len(headers):])
+                   for _, row in rows[chosen + 1:]):
+                raise TaskError('CSV数据列数超过表头，可能存在未加引号的逗号或表头错位；请修正后上传。')
+            records = [{'row': index, 'values': {h: row[i] if i < len(row) else None for i, h in enumerate(headers)}}
+                       for index, row in rows[chosen + 1:]]
+            tables.append({'id': 'table_1', 'name': 'CSV数据', 'headers': headers,
+                           'headerRow': header_row, 'rows': records})
+            chunks.append({'locator': {'row': header_row}, 'text': 'CSV数据，字段：' + ' | '.join(headers)})
+            for item in records:
+                chunks.append({'locator': {'row': item['row']},
+                               'text': ' | '.join(f'{k}: {v}' for k, v in item['values'].items() if v is not None)})
     elif extension == 'pdf':
         from pypdf import PdfReader
         reader = PdfReader(BytesIO(content))
@@ -215,7 +517,7 @@ def parse(content, extension):
                     for row in rows:chunks.append({'locator':row['locator'],'text':' | '.join(f'{k}: {v}' for k,v in row['values'].items())})
         warnings.append({'note': 'PDF仅将有明确网格且表头完整的表格用于计算；按页保留原文。无结构化表或合并表头时需要原始表格，不把版面文字猜成金额。'})
     else:
-        raise TaskError('支持.xlsx、.docx和文字型.pdf文件；旧版xls/doc请另存为新格式。')
+        raise TaskError('支持.xlsx、.csv、.docx和文字型.pdf文件；旧版xls/doc请另存为新格式。')
     # Split long Word paragraphs without losing their paragraph locator.
     chunks = [dict(item, text=item['text'][offset:offset + 1600], part=offset // 1600 + 1)
               for item in chunks for offset in range(0, max(1, len(item['text'])), 1600)]
@@ -236,7 +538,10 @@ class Documents:
                  'enabled': bool(row['enabled']), 'createdAt': row['created_at']}
         if parsed is not None:
             value.update(sha256=sha, format=fmt, chunkCount=len(parsed['chunks']), warnings=parsed['warnings'],
-                tables=[{k: t[k] for k in ['id', 'name', 'headers']} | {'rowCount': len(t['rows'])} for t in parsed['tables']])
+                tables=[{k: t[k] for k in ['id', 'name', 'headers']} |
+                        {'rowCount': len(t['rows']), 'headerRow': t.get('headerRow'),
+                         'page': t.get('page')}
+                        for t in parsed['tables']])
         return value
 
     def get(self, user, company, document_id, version=None, include_disabled=False):
@@ -372,6 +677,41 @@ class Documents:
             raise TaskError('指定表格不存在。', 404)
         return meta, table
 
+    def schema(self, user, company, document_id, table_id=None):
+        """Return a compact, auditable data contract before any calculation.
+
+        This is deliberately separate from ``analyze``: a planner can discover
+        candidate date/amount/key columns and ask for clarification when more
+        than one candidate exists.  No values are transformed or imported.
+        """
+        meta, parsed, _ = self.get(user, company, document_id)
+        selected = parsed['tables'] if table_id is None else [
+            table for table in parsed['tables']
+            if table['id'] == table_id or table['name'] == table_id
+        ]
+        if table_id is not None and not selected:
+            raise TaskError('指定表格不存在。', 404)
+        meanings = {candidate for table in selected for header in table['headers']
+                    for candidate in canonical_candidates(header)}
+        return {
+            'document': {key: meta.get(key) for key in
+                         ['id', 'name', 'version', 'format', 'sha256', 'enabled']},
+            'tables': [{
+                'id': table['id'], 'name': table['name'], 'headerRow': table.get('headerRow'),
+                'page': table.get('page'), 'rowCount': len(table['rows']),
+                'detailRowCount': sum(not summary_row(row) for row in table['rows']),
+                'excludedSummaryRows': [row['row'] for row in table['rows'] if summary_row(row)],
+                'columns': table_schema(table),
+            } for table in selected],
+            'contract': {
+                canonical: {'label': spec['label'], 'meaning': spec['meaning'],
+                            'aliases': spec['aliases']}
+                for canonical, spec in FIELD_CONTRACT.items() if canonical in meanings
+            },
+            'warnings': parsed['warnings'],
+            'policy': '候选字段只作发现提示；质量统计排除合计行。若存在多个候选，必须由用户明确原文列名和金额/日期口径后再分析。',
+        }
+
     def analyze(self, user, company, document_id, table_id=None, operation='rows', value_column=None,
                 group_by=None, filters=None, sort_by=None, order='desc', limit=20, include_summary_rows=False, **unused):
         if unused:
@@ -382,7 +722,24 @@ class Documents:
             raise TaskError('limit须为1–100。')
         meta, table = self.table(user, company, document_id, table_id)
         columns = table['headers']
-        group_by, filters = group_by or [], filters or []
+        resolved = {}
+        if value_column is not None:
+            value_column = resolve_column(columns, value_column, '金额列')
+            resolved['valueColumn'] = value_column
+        group_by = [] if group_by is None else group_by
+        if isinstance(group_by, list):
+            group_by = [resolve_column(columns, column, '分组列') if isinstance(column, str) else column
+                        for column in group_by]
+            if group_by:
+                resolved['groupBy'] = list(group_by)
+        if sort_by is not None and sort_by not in {'sum', 'total', 'average', 'avg', 'min', 'max', 'count'}:
+            sort_by = resolve_column(columns, sort_by, '排序列')
+            resolved['sortBy'] = sort_by
+        filters = [] if filters is None else filters
+        if isinstance(filters, list):
+            filters = [dict(item, field=resolve_column(columns, item.get('field'), '筛选列'))
+                       if isinstance(item, dict) and item.get('field') is not None else item
+                       for item in filters]
         if not isinstance(group_by, list) or len(group_by) > 3 or any(c not in columns for c in group_by):
             raise TaskError('分组列不存在或超过3列。')
         if not isinstance(filters, list) or len(filters) > 12:
@@ -390,21 +747,7 @@ class Documents:
         for f in filters:
             if not isinstance(f, dict) or f.get('field') not in columns or f.get('op') not in {'eq', 'ne', 'contains', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'}:
                 raise TaskError('筛选列或操作符无效。')
-        def matches(row):
-            for f in filters:
-                v, target, op = row['values'].get(f['field']), f.get('value'), f['op']
-                if op in {'empty', 'not_empty'}:
-                    test = v is None or not str(v).strip()
-                    if test != (op == 'empty'): return False
-                elif op == 'contains':
-                    if str(target) not in str(v or ''): return False
-                elif op in {'eq', 'ne'}:
-                    if (str(v) == str(target)) != (op == 'eq'): return False
-                else:
-                    a, b = number(v), number(target)
-                    if not {'gt': a > b, 'gte': a >= b, 'lt': a < b, 'lte': a <= b}[op]: return False
-            return True
-        rows = [r for r in table['rows'] if matches(r)]
+        rows = filter_rows(table, filters)
         # Shared finance vocabulary has a documented adapter at the table layer.
         if operation=='group' and sort_by not in columns:
             sort_by={'total':'sum','avg':'average'}.get(sort_by,sort_by)
@@ -419,7 +762,8 @@ class Documents:
                              'sha256': meta['sha256'], 'table': table['name'], 'tableId': table['id'], 'page':table.get('page')},
                   'operation': operation, 'valueColumn': value_column, 'filters': filters, 'matchedRows': len(rows),
                   'sourceRows': [r['row'] for r in rows][:200], 'sourceRowsTruncated': len(rows) > 200,
-                  'excludedSummaryRows':excluded,'summaryPolicy':'计算默认排除单元格明确标注合计/小计/总计/Total的行，避免明细与合计重复；可显式选择包含。'}
+                  'excludedSummaryRows':excluded,'summaryPolicy':'计算默认排除单元格明确标注合计/小计/总计/Total的行，避免明细与合计重复；可显式选择包含。',
+                  'resolvedColumns': resolved}
         def summary(items):
             values = [number(r['values'][value_column]) for r in items]
             total = sum(values, Decimal(0))
@@ -461,13 +805,26 @@ class Documents:
         return result
 
     def compare(self, user, company, left_id, right_id, key_columns, value_column,
-                left_table=None, right_table=None, tolerance='0.00', limit=100):
+                left_table=None, right_table=None, tolerance='0.00', limit=100,
+                right_key_columns=None, right_value_column=None, left_filters=None, right_filters=None):
         left_meta, left = self.table(user, company, left_id, left_table)
         right_meta, right = self.table(user, company, right_id, right_table)
-        if not isinstance(key_columns, list) or not 1 <= len(key_columns) <= 3 or any(k not in left['headers'] or k not in right['headers'] for k in key_columns):
+        if not isinstance(key_columns, list) or not 1 <= len(key_columns) <= 3:
             raise TaskError('请提供两表均存在的1–3个关联列，不能猜测逐笔对应关系。')
-        if value_column not in left['headers'] or value_column not in right['headers']:
-            raise TaskError('核对金额列须在两表中存在。')
+        if right_key_columns is not None and (not isinstance(right_key_columns, list) or
+                                               len(right_key_columns) != len(key_columns)):
+            raise TaskError('右表关联列必须与左表关联列一一对应且数量相同。')
+        # Raw names remain the strongest signal.  For common exports, a
+        # canonical request such as employee_id/net_pay is resolved independently
+        # on each side, allowing “工号” to reconcile with “人员编码” safely.
+        left_keys, right_keys = [], []
+        for left_column, right_column in zip(key_columns, right_key_columns or key_columns):
+            left_keys.append(resolve_column(left['headers'], left_column, '左表关联列'))
+            right_keys.append(resolve_column(right['headers'], right_column, '右表关联列'))
+        if len(set(left_keys)) != len(left_keys) or len(set(right_keys)) != len(right_keys):
+            raise TaskError('多个关联列映射到了同一列，请只保留一个对应键，或明确不同的复合键。')
+        left_value = resolve_column(left['headers'], value_column, '左表金额列')
+        right_value = resolve_column(right['headers'], right_value_column or value_column, '右表金额列')
         if type(limit) is not int or not 1 <= limit <= 100:
             raise TaskError('limit须为1–100。')
         tol = number(tolerance)
@@ -479,33 +836,40 @@ class Documents:
             'left': [r['row'] for r in left['rows'] if summary_row(r)],
             'right': [r['row'] for r in right['rows'] if summary_row(r)],
         }
-        left_rows = [r for r in left['rows'] if not summary_row(r)]
-        right_rows = [r for r in right['rows'] if not summary_row(r)]
-        def index(rows):
+        left_rows = [r for r in filter_rows(left, left_filters) if not summary_row(r)]
+        right_rows = [r for r in filter_rows(right, right_filters) if not summary_row(r)]
+        for rows, column in [(left_rows, left_value), (right_rows, right_value)]:
+            for row in rows:
+                number(row['values'][column])  # Validate unmatched rows as well.
+        def index_mapped(rows, columns):
             values = {}
             for row in rows:
-                if any(row['values'].get(k) is None or not str(row['values'].get(k)).strip() for k in key_columns):
+                if any(row['values'].get(k) is None or not str(row['values'].get(k)).strip() for k in columns):
                     raise TaskError('关联键存在空值，无法可靠核对。')
-                key = tuple(str(row['values'].get(k, '')).strip() for k in key_columns)
+                key = tuple(str(row['values'].get(k, '')).strip() for k in columns)
                 if key in values:
                     raise TaskError('关联键重复，无法安全逐笔核对；请增加关联列或先分组汇总。')
                 values[key] = row
             return values
-        a, b = index(left_rows), index(right_rows)
+        a, b = index_mapped(left_rows, left_keys), index_mapped(right_rows, right_keys)
         differences = []
         counts = Counter()
         for key in sorted(set(a) | set(b)):
             x, y = a.get(key), b.get(key)
-            delta = number(y['values'][value_column]) - number(x['values'][value_column]) if x and y else None
+            delta = number(y['values'][right_value]) - number(x['values'][left_value]) if x and y else None
             status = 'only_right' if x is None else 'only_left' if y is None else 'equal' if abs(delta) <= tol else 'different'
             counts[status] += 1
             if status != 'equal':
                 differences.append({'key': dict(zip(key_columns, key)), 'status': status,
                                     'leftRow': x['row'] if x else None, 'rightRow': y['row'] if y else None,
-                                    'leftValue': x['values'][value_column] if x else None,
-                                    'rightValue': y['values'][value_column] if y else None,
+                                    'leftValue': x['values'][left_value] if x else None,
+                                    'rightValue': y['values'][right_value] if y else None,
                                     'delta': amount(delta) if delta is not None else None})
         return {'left': left_meta, 'right': right_meta, 'keyColumns': key_columns, 'valueColumn': value_column,
+                'resolvedColumns': {'leftKeyColumns': left_keys, 'rightKeyColumns': right_keys,
+                                    'leftValueColumn': left_value, 'rightValueColumn': right_value},
+                'scope': {'leftFilters': left_filters or [], 'rightFilters': right_filters or [],
+                          'leftRows': len(left_rows), 'rightRows': len(right_rows)},
                 'leftSource': {'documentId':left_meta['id'],'version':left_meta['version'],'name':left_meta['name'],
                     'sha256':left_meta['sha256'],'locator':{'table':left['name'],'page':left.get('page'),
                     'rows':[r['row'] for r in left_rows][:200]}},
@@ -517,3 +881,65 @@ class Documents:
                 'excludedSummaryRows': excluded,
                 'summaryPolicy': '核对默认排除单元格明确标注合计/小计/总计/Total的行，避免把汇总行当作一笔明细；如需核对汇总请先上传去除重复汇总的表。',
                 'note': '仅按用户明确关联键核对，不推断真实付款或自动覆盖原文。'}
+
+    def validate_rows(self, user, company, document_id, checks, table_id=None,
+                      filters=None, tolerance='0.00', limit=100):
+        """Evaluate bounded linear business invariants, never arbitrary code.
+
+        Example: expected net pay = gross pay - tax - social - fund.  The model
+        chooses columns and +/- signs; all arithmetic and exceptions are kept
+        in the same source-aware task ledger as other read tools.
+        """
+        meta, table = self.table(user, company, document_id, table_id)
+        if not isinstance(checks, list) or not 1 <= len(checks) <= 8:
+            raise TaskError('逐行核验需要1–8条勾稽关系。')
+        if type(limit) is not int or not 1 <= limit <= 100:
+            raise TaskError('limit须为1–100。')
+        tol = number(tolerance)
+        if tol < 0:
+            raise TaskError('容差不能为负。')
+        compiled = []
+        for check in checks:
+            if not isinstance(check, dict) or set(check) - {'name', 'target_column', 'terms'}:
+                raise TaskError('勾稽关系只支持name、target_column、terms。')
+            target = resolve_column(table['headers'], check.get('target_column'), '目标列')
+            terms = check.get('terms')
+            if not isinstance(terms, list) or not 1 <= len(terms) <= 8:
+                raise TaskError('每条勾稽关系须包含1–8个加减项。')
+            resolved = []
+            for term in terms:
+                if (not isinstance(term, dict) or set(term) != {'column', 'sign'} or
+                        type(term['sign']) is not int or term['sign'] not in {-1, 1}):
+                    raise TaskError('加减项只允许column和sign，sign为1或-1；不执行公式或代码。')
+                resolved.append({'column': resolve_column(table['headers'], term['column'], '加减项'),
+                                 'sign': term['sign']})
+            name = check.get('name') or target
+            if not isinstance(name, str) or len(name) > 100:
+                raise TaskError('核验名称须为100字以内文本。')
+            compiled.append({'name': name, 'targetColumn': target, 'terms': resolved})
+        rows = [row for row in filter_rows(table, filters) if not summary_row(row)]
+        results = []
+        for check in compiled:
+            issues, counts = [], Counter(equal=0, different=0, invalid=0)
+            for row in rows:
+                values = row['values']
+                try:
+                    expected = sum((number(values[term['column']]) * term['sign'] for term in check['terms']), Decimal(0))
+                    actual = number(values[check['targetColumn']])
+                    delta = actual - expected
+                    status = 'equal' if abs(delta) <= tol else 'different'
+                    counts[status] += 1
+                    if status == 'different':
+                        issues.append({'row': row['row'], 'status': status, 'actual': amount(actual),
+                                       'expected': amount(expected), 'delta': amount(delta)})
+                except TaskError as exc:
+                    counts['invalid'] += 1
+                    issues.append({'row': row['row'], 'status': 'invalid', 'error': str(exc)})
+            results.append({**check, 'counts': dict(counts), 'issues': issues[:limit],
+                            'truncated': len(issues) > limit})
+        return {'source': {'documentId': meta['id'], 'document': meta['name'], 'version': meta['version'],
+                           'sha256': meta['sha256'], 'table': table['name'], 'page': table.get('page')},
+                'sourceRows': [row['row'] for row in rows][:200], 'sourceRowsTruncated': len(rows) > 200,
+                'matchedRows': len(rows), 'filters': filters or [], 'checks': results, 'tolerance': amount(tol),
+                'excludedSummaryRows': [row['row'] for row in table['rows'] if summary_row(row)],
+                'readOnly': True, 'note': '仅核验用户明确的加减关系；差额为目标值减计算值，不判断税法正确性，不修改资料。'}

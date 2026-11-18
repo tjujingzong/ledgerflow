@@ -23,7 +23,8 @@ READ_TOOLS = {
     'query_invoice_amounts': '发票金额', 'query_bank_stats': '银行收支',
     'query_all_amounts': '财务概览', 'check_purpose_compliance': '用途核验',
     'analyze_finance': '财务语义分析', 'check_user_permission': '权限查询',
-    'search_documents': '检索文件原文', 'analyze_document': '文件表格计算',
+    'search_documents': '检索文件原文', 'inspect_document_schema': '资料字段契约', 'analyze_document': '文件表格计算',
+    'validate_document_rows': '逐行勾稽核验',
     'compare_documents': '跨文件核对', 'read_document': '原文回溯',
     'search_knowledge': '知识检索',
     'read_conversation': '对话原文回溯',
@@ -52,8 +53,8 @@ class Registry:
             skills = [
                 ('finance_review', '账期复核', ['query_all_amounts', 'analyze_finance', 'check_purpose_compliance'],
                  '金额分别统计，核验缺口时保留完整待办，不推断发票与流水付款关系。'),
-                ('document_review', '资料审阅与核算', ['search_documents', 'read_document', 'analyze_document', 'compare_documents'],
-                 '先检查文件清单及字段，金额由工具计算，引用文件版本和页码、段落或行号。遇到多个文件或同名字段先消歧。'),
+                ('document_review', '资料审阅与核算', ['search_documents', 'inspect_document_schema', 'read_document', 'analyze_document', 'compare_documents', 'validate_document_rows'],
+                 '先读取字段契约和候选类型，再用原文列名计算；金额由工具计算，引用文件版本和页码、段落或行号。遇到多个字段候选先消歧。'),
                 ('purpose_completion', '用途补录', ['check_purpose_compliance', 'invoice_change'],
                  '仅使用用户明确提供的用途，先预览，局部更正保留其他项目，确认后回读。'),
             ]
@@ -72,6 +73,33 @@ class Registry:
                 self._seed(cid, 'agent', key, {'id': key, 'name': label, 'prompt': prompt,
                     'model': '', 'capabilities': capabilities, 'delegates': delegates,
                     'max_steps': 12, 'context_chars': 40000})
+        self.db.conn.commit()
+        self._upgrade_system_defaults()
+
+    def _upgrade_system_defaults(self):
+        """Version only untouched system defaults; keep all user edits/revocations."""
+        for company in self.db.get_all_companies():
+            cid = company.company_id
+            for kind, key, field in [('capability', 'document_review', 'tools'),
+                                     ('agent', 'ledger', 'capabilities')]:
+                row = self.db.conn.execute('''SELECT v.document,v.created_by,h.revision FROM platform_heads h
+                    JOIN platform_versions v USING(company_id,kind,object_id,revision)
+                    WHERE h.company_id=? AND h.kind=? AND h.object_id=?''', (cid, kind, key)).fetchone()
+                if not row or row['created_by'] != 'system':
+                    continue
+                document = json.loads(row['document'])
+                additions = [tool for tool in ['inspect_document_schema', 'validate_document_rows']
+                             if tool not in document.get(field, [])]
+                if not additions:
+                    continue
+                revision = row['revision'] + 1
+                document[field] = [*document[field], *additions]
+                self.db.conn.execute('INSERT INTO platform_versions VALUES (?,?,?,?,?,?,?)',
+                    (cid, kind, key, revision, dumps(document), 'system', stamp()))
+                self.db.conn.execute('UPDATE platform_heads SET revision=? WHERE company_id=? AND kind=? AND object_id=?',
+                    (revision, cid, kind, key))
+                self.audit('system', cid, 'upgrade_default', f'{kind}:{key}',
+                           {'revision': revision, 'addedReadTools': additions})
         self.db.conn.commit()
 
     def _seed(self, company, kind, key, document):

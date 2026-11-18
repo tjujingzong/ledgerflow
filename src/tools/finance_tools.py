@@ -68,6 +68,15 @@ class FinanceTools:
         from src.platform.documents import Documents
         return ToolResult(True, Documents(self.db).search(user.user_id, company_id, query, document_ids, limit))
 
+    def inspect_document_schema(self, user, company_id, document_id, table_id=None):
+        """Discover fields before analysis; never imports or mutates the file."""
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).schema(user.user_id, company_id, document_id, table_id))
+
+    def validate_document_rows(self, user, company_id, **query):
+        from src.platform.documents import Documents
+        return ToolResult(True, Documents(self.db).validate_rows(user.user_id, company_id, **query))
+
     def read_conversation(self, user, company_id, session_id=None, message_ids=None, query=None, limit=10):
         session=self.db.get_session(session_id)
         if not session or session['user_id']!=user.user_id or session['current_company']!=company_id or not user.can_read(company_id):

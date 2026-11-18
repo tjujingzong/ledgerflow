@@ -1,0 +1,19 @@
+{
+  "payrollSeptemberNetPay": "43450.00",
+  "approvedExpenseSeptember": "5590.20",
+  "bankSeptemberDebit": "2940.50",
+  "payrollAllMonthsReconciliation": {
+    "equal": 4,
+    "different": 1,
+    "only_left": 3,
+    "only_right": 1
+  },
+  "payrollNetInvariant": {
+    "equal": 7,
+    "different": 1,
+    "invalid": 0,
+    "issueRow": 10,
+    "delta": "-6100.00"
+  },
+  "notes": "金额均为演示资料口径；程序默认排除合计行。"
+}

@@ -6,11 +6,12 @@
 
 ```text
 winning-project/
-├─ assets/                              # 主办方原始资料（保持字节不变）
+├─ assets/                              # 主办方原始资料与可复核扩展案例
 │  ├─ 01_参赛说明.docx
 │  ├─ 02_示例数据.xlsx
 │  ├─ 03_业务规则.docx
-│  └─ complex_cases/                   # 8 份合成业务文件、README、expected.json
+│  ├─ complex_cases/                   # 8 份合成业务文件、README、expected.json
+│  └─ extended_cases/                  # 银行/薪酬/费用字段变体与数据契约样本
 ├─ data/
 │  └─ README.md                        # 运行数据、备份与隔离说明
 ├─ docs/
@@ -20,9 +21,12 @@ winning-project/
 │  ├─ REQUIREMENTS.md                  # 官网要求与实现映射
 │  ├─ SEMIFINAL_ARCHITECTURE.md        # 复赛架构、状态与恢复
 │  ├─ SEMIFINAL_AUDIT.md               # 要求、加分项与证据逐项审计
-│  └─ STARTUP.md                       # 安装、配置、启动和故障排查
+│  ├─ STARTUP.md                       # 安装、配置、启动和故障排查
+│  └─ DATA_CONTRACT.md                 # 支持业务、格式、字段语义与统一验收
 ├─ scripts/
 │  ├─ benchmark_semifinal.py           # 初赛/复赛同模型对照实验
+│  ├─ build_extended_cases.py          # 可重复生成扩展资料样本
+│  ├─ build_extended_workbooks.mjs     # 可选 Artifact Tool 表格制样与预览
 │  ├─ package_submission.py            # 白名单打包源码、证据和演示材料
 │  └─ verify_submission.py             # ZIP 完整性、全新安装和真实 API 校验
 ├─ src/
@@ -30,6 +34,7 @@ winning-project/
 │  │  └─ settings.py                   # .env、环境变量和模型/数据库配置
 │  ├─ core/
 │  │  ├─ agent_loop.py                 # 规划、工具执行、结果表达和输入快照
+│  │  ├─ answer_verification.py         # 文件汇总回复金额校验与确定性纠正
 │  │  ├─ context.py                    # 上下文预算、任务槽位和模型输入
 │  │  ├─ errors.py                     # 面向用户的领域错误
 │  │  └─ llm_client.py                 # Chat Completions、JSON 和 SSE 流式客户端
@@ -49,7 +54,7 @@ winning-project/
 │  │  ├─ api.py                        # 平台 API
 │  │  ├─ batches.py                    # 批量预览、局部修订和批次状态
 │  │  ├─ context.py                    # 文件/Agent/Skill 的上下文组装
-│  │  ├─ documents.py                  # Excel、Word、PDF 资料导入和来源定位
+│  │  ├─ documents.py                  # Excel、CSV、Word、PDF、字段契约和来源定位
 │  │  ├─ registry.py                   # Agent、Skill、Tool 注册与版本
 │  │  ├─ runs.py                       # 执行记录、阶段、输入快照和恢复
 │  │  ├─ schema.py                     # 平台 SQLite 表结构与增量初始化
@@ -66,8 +71,9 @@ winning-project/
 ├─ templates/
 │  └─ index.html                        # 单页工作台骨架
 ├─ tests/
-│  ├─ test_*.py                         # 10 个回归测试模块
+│  ├─ test_*.py                         # 回归、字段契约和边界测试
 │  ├─ complex_document_acceptance.py    # 复杂 Excel/Word/PDF 的真实网关验收
+│  ├─ extended_live_acceptance.py       # 换字段、银行/薪酬/费用与异常真实验收
 │  ├─ semifinal_live_acceptance.py      # 真实 API 复赛场景验收
 │  ├─ semifinal_browser_smoke.py        # Playwright 配置、文件和移动端验收
 │  └─ artifacts/                         # 最终验收证据（不含密钥和运行数据库）
@@ -89,7 +95,7 @@ winning-project/
 
 ## 文件数量与提交边界
 
-目录树按职责展示，省略 Python 包的 `__init__.py` 和前端图标等细项。当前 `src/` 共 **25 个 Python 文件**（包含包初始化文件），`tests/` 共 **13 个 Python 文件**（10 个回归模块、3 个独立验收脚本），`docs/` 共 **7 份文档**。`assets/` 根目录保留 **3 份主办方原始资料**，`complex_cases/` 另含 **8 份合成业务文件及 2 份说明/期望值**。`static/vendor/` 随项目分发前端依赖，避免评审时依赖 CDN。
+目录树按职责展示，省略 Python 包的 `__init__.py` 和前端图标等细项。`assets/extended_cases/` 中的样本专门覆盖新表头、跨月、零值、负数、重复键和同义字段；完整口径见 `docs/DATA_CONTRACT.md`。`static/vendor/` 随项目分发前端依赖，避免评审时依赖 CDN。
 
 `data/runtime/` 只在本地运行时创建，数据库中包含上传资料原文和任务凭据；`.env` 只保存本机模型配置。两者均被 `.gitignore` 过滤，打包脚本也会再次检查。`tests/artifacts/` 只分发最终复核需要的 JSON/文本证据，浏览器截图、失败中间报告和临时数据库不属于提交包。
 
@@ -116,6 +122,7 @@ yunzhangfang/
 | `tools/start_web.bat` | 从任意当前目录定位项目根目录并启动网页 | 已建立 `.venv` 并安装依赖 |
 | `tools/run.bat` / `tools/run.sh` | 创建虚拟环境、安装依赖、运行回归 | Python 已安装；Unix 用 `bash tools/run.sh` |
 | `scripts/*.py` | 实验、打包与全新安装校验 | 在项目根目录使用项目虚拟环境运行 |
+| `scripts/build_extended_cases.py` / `build_extended_workbooks.mjs` | 可选合成资料制样 | 使用 bundled Python 的 python-docx/reportlab 与 bundled Node 的 Artifact Tool；应用运行和验收不需重新制样 |
 | `src/tools/` | 业务工具实现 | 由 Harness 按权限调用，不是人工启动脚本 |
 | `requirements.txt` | 应用、回归、浏览器验收的统一安装入口 | 普通安装使用；浏览器内核按需另装 |
 | `requirements-lock.txt` | 同一套依赖及传递依赖的精确版本 | 复现 Windows / Python 3.13.5 验收环境 |

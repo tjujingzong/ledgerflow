@@ -70,8 +70,14 @@ window.loadDocuments = async function() {
   const box=$('documentsGrid'),scope=query();box.innerHTML='<div class="panel empty-state"><p>正在读取资料</p></div>';
   try {
     const result=await api(`/documents?${scope}`);if(scope!==query())return;documentCatalog=result.documents;
-    box.innerHTML=documentCatalog.length?documentCatalog.map(d=>`<article class="panel document-card ${d.enabled?'':'is-disabled'}"><div class="document-card-title">${icon(d.format==='xlsx'?'invoice':'rules')}<div><h2>${esc(d.name)}</h2><small>v${d.version} · ${d.visibility==='company'?'企业共享':'仅上传者可见'}</small></div><span class="tag ${d.enabled?'tag-on':''}">${d.enabled?'已启用':'已停用'}</span></div><div class="document-metadata"><span>${d.chunkCount} 个来源片段</span><span>${d.tables.length} 张结构化表</span></div>${d.tables.length?`<div class="file-schema">${d.tables.map(t=>`<p><strong>${esc(t.name)}</strong> · ${t.rowCount} 行<br><span>${esc(t.headers.join(' / '))}</span></p>`).join('')}</div>`:''}${d.warnings.length?'<p class="rail-note">含解析提示，查看原文了解数据边界。</p>':''}<div class="row-actions"><button class="action-button" data-doc-read="${esc(d.id)}">查看原文</button><button class="action-button" data-doc-chat="${esc(d.id)}" ${d.enabled?'':'disabled'}>在对话中使用</button>${d.ownerId===state.currentUser?`<button class="action-button" data-doc-update="${esc(d.id)}">更新版本</button><button class="action-button ${d.enabled?'action-danger':''}" data-doc-toggle="${esc(d.id)}">${d.enabled?'停用':'启用'}</button>`:''}</div><details class="document-fingerprint"><summary>来源记录</summary><p>上传者 ${esc(d.ownerId)} · ${esc(d.createdAt)}</p><p>${esc(d.id)}</p><p>SHA-256 ${esc(d.sha256)}</p><a href="/api/documents/${encodeURIComponent(d.id)}/download?${query()}">下载当前版本</a></details></article>`).join(''):'<div class="panel empty-state"><p>上传一份资料开始。文件会保留原文位置，同名更新需明确指定版本。</p><small>支持 .xlsx、.docx、文字型 .pdf，每份最多 20 MB</small></div>';
+  box.innerHTML=documentCatalog.length?documentCatalog.map(d=>`<article class="panel document-card ${d.enabled?'':'is-disabled'}"><div class="document-card-title">${icon(d.format==='xlsx'||d.format==='csv'?'invoice':'rules')}<div><h2>${esc(d.name)}</h2><small>v${d.version} · ${d.visibility==='company'?'企业共享':'仅上传者可见'}</small></div><span class="tag ${d.enabled?'tag-on':''}">${d.enabled?'已启用':'已停用'}</span></div><div class="document-metadata"><span>${d.chunkCount} 个来源片段</span><span>${d.tables.length} 张结构化表</span></div>${d.tables.length?`<div class="file-schema">${d.tables.map(t=>`<p><strong>${esc(t.name)}</strong> · ${t.rowCount} 行<br><span>${esc(t.headers.join(' / '))}</span></p>`).join('')}</div>`:''}${d.warnings.length?'<p class="rail-note">含解析提示，查看原文了解数据边界。</p>':''}<div class="row-actions"><button class="action-button" data-doc-read="${esc(d.id)}">查看原文</button><button class="action-button" data-doc-chat="${esc(d.id)}" ${d.enabled?'':'disabled'}>在对话中使用</button>${d.ownerId===state.currentUser?`<button class="action-button" data-doc-update="${esc(d.id)}">更新版本</button><button class="action-button ${d.enabled?'action-danger':''}" data-doc-toggle="${esc(d.id)}">${d.enabled?'停用':'启用'}</button>`:''}</div><details class="document-fingerprint"><summary>来源记录</summary><p>上传者 ${esc(d.ownerId)} · ${esc(d.createdAt)}</p><p>${esc(d.id)}</p><p>SHA-256 ${esc(d.sha256)}</p><a href="/api/documents/${encodeURIComponent(d.id)}/download?${query()}">下载当前版本</a></details></article>`).join(''):'<div class="panel empty-state"><p>上传一份资料开始。文件会保留原文位置，同名更新需明确指定版本。</p><small>支持 .xlsx、.csv、.docx、文字型 .pdf，每份最多 20 MB</small></div>';
     box.querySelectorAll('[data-doc-read]').forEach(b=>b.onclick=()=>openDocument(b.dataset.docRead));
+    box.querySelectorAll('.document-card').forEach((card,index)=>{
+      if(!documentCatalog[index].tables.length||!documentCatalog[index].enabled)return;
+      const button=document.createElement('button');button.type='button';button.className='action-button';
+      button.textContent='字段与质量';button.onclick=()=>openDocumentSchema(documentCatalog[index].id);
+      card.querySelector('.row-actions').appendChild(button);
+    });
     box.querySelectorAll('[data-doc-chat]').forEach(b=>b.onclick=()=>useDocument(b.dataset.docChat));
     box.querySelectorAll('[data-doc-update]').forEach(b=>b.onclick=()=>updateDocument(b.dataset.docUpdate));
     box.querySelectorAll('[data-doc-toggle]').forEach(b=>b.onclick=async()=>{
@@ -86,7 +92,15 @@ function locationLabel(locator={}) {
   if(locator.sheet)return `${locator.sheet} · 第 ${locator.row} 行`;
   if(locator.table)return `${typeof locator.table==='number'?`表格 ${locator.table}`:locator.table}${locator.row?` · 第 ${locator.row} 行`:''}`;
   if(locator.paragraph)return `第 ${locator.paragraph} 段`;
+  if(locator.row)return `第 ${locator.row} 行`;
   return '来源片段';
+}
+
+async function openDocumentSchema(id) {
+  try {
+    const data=await api(`/documents/${encodeURIComponent(id)}/schema?${query()}`);
+    makeDialog('字段与数据质量',`<p>${esc(data.document.name)} · v${data.document.version}</p><p class="rail-note">质量统计排除明确合计行。候选含义用于检查字段，多个金额或日期口径需要明确选择。</p>${data.tables.map(t=>`<section><h4>${esc(t.name)} · ${t.detailRowCount} 条明细${t.headerRow?` · 表头第 ${t.headerRow} 行`:''}</h4><div class="table-scroll"><table class="data-table"><thead><tr><th>原文列名</th><th>类型</th><th>空值</th><th>唯一率</th><th>候选含义</th></tr></thead><tbody>${t.columns.map(c=>`<tr><td>${esc(c.name)}</td><td>${esc({number:'数字',date:'日期',text:'文本',empty:'空列'}[c.inferredType]||c.inferredType)}</td><td>${(c.nullRate*100).toFixed(1)}%</td><td>${(c.uniqueRate*100).toFixed(1)}%</td><td>${esc(c.canonicalCandidates.map(k=>data.contract[k]?.label||k).join(' / ')||'使用原文列名')}</td></tr>`).join('')}</tbody></table></div></section>`).join('')}`);
+  } catch(e){showToast(e.message,'error');}
 }
 
 window.openDocument = async function(id,version=null,chunkId=null) {
@@ -105,7 +119,7 @@ window.openDocument = async function(id,version=null,chunkId=null) {
 
 function updateDocument(id) {
   const d=documentCatalog.find(x=>x.id===id);
-  const dialog=makeDialog('更新资料版本',`<p>更新「${esc(d.name)}」v${d.version}。原文和历史版本保留；本次上传不会覆盖其他人的文件。</p><form id="updateDocumentForm"><label class="form-field">新版本文件<input type="file" name="file" accept=".xlsx,.docx,.pdf" required></label><div class="editor-actions"><button class="button button-dark" type="submit">上传并发布 v${d.version+1}</button></div><p class="settings-status" role="status"></p></form>`);
+  const dialog=makeDialog('更新资料版本',`<p>更新「${esc(d.name)}」v${d.version}。原文和历史版本保留；本次上传不会覆盖其他人的文件。</p><form id="updateDocumentForm"><label class="form-field">新版本文件<input type="file" name="file" accept=".xlsx,.csv,.docx,.pdf" required></label><div class="editor-actions"><button class="button button-dark" type="submit">上传并发布 v${d.version+1}</button></div><p class="settings-status" role="status"></p></form>`);
   dialog.querySelector('form').onsubmit=async e=>{
     e.preventDefault();const form=new FormData(e.target);form.append('user_id',state.currentUser);form.append('company_id',state.currentCompany);form.append('document_id',id);form.append('expected_version',d.version);form.append('visibility',d.visibility);
     try{await apiForm('/documents/upload',form);dialog.close();loadDocuments();showToast('资料版本已更新','success');}catch(err){dialog.querySelector('.settings-status').textContent=err.message;}

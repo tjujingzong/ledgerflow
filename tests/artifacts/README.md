@@ -4,4 +4,6 @@
 
 `gateway-qwen-verification.json` 记录新网关协议验证；`complex-live.json` 记录 `assets/complex_cases/` 的 8 个真实业务场景，含 SSE、来源、工具输出和模型输入。仅 `assertionsPassed: true` 的场景计入通过；正式包从空白临时账套完整执行，不使用 `--resume` 跳过。
 
+`extended-live.json` 记录 `assets/extended_cases/` 的 11 个真实场景：字段契约发现、薪酬分组、异构表头核对、银行 CSV、费用状态、双侧期间筛选、逐行勾稽、PDF 口径依据、歧义追问、补充后继续和异常关联键阻断。保存真实请求、实际工具参数/结果、模型输入、SSE、来源和只读快照检查。网关地址、模型和证据不包含 API Key；运行测试会产生供应商调用费用。
+
 浏览器截图、临时账套和其他调试文件由测试按需生成并由 `.gitignore` 排除，不随源代码或提交包分发。最终视频、字幕和文件校验清单位于项目上级 `提交材料/`。

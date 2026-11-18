@@ -92,7 +92,7 @@ def register(app, cfg, context, identity, session, acquire):
         user, company, *_ = context()
         file = request.files.get('file')
         if not file:
-            raise TaskError('请选择Excel、Word或文字型PDF文件。')
+            raise TaskError('请选择Excel、CSV、Word或文字型PDF文件。')
         try:
             expected = int(request.form['expected_version']) if request.form.get('expected_version') else None
         except ValueError:
@@ -116,6 +116,11 @@ def register(app, cfg, context, identity, session, acquire):
         user, company, *_ = context()
         meta, _, content = Documents(g.db).get(user, company, identifier)
         return send_file(io.BytesIO(content), download_name=meta['name'], as_attachment=True)
+
+    @app.get('/api/documents/<identifier>/schema')
+    def document_schema(identifier):
+        user, company, *_ = context()
+        return jsonify(Documents(g.db).schema(user, company, identifier, request.args.get('table_id')))
 
     @app.patch('/api/documents/<identifier>')
     def document_toggle(identifier):

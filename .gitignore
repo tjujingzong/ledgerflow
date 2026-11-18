@@ -30,6 +30,7 @@ tests/artifacts/*
 !tests/artifacts/regression-final.txt
 !tests/artifacts/semifinal-live.json
 !tests/artifacts/complex-live.json
+!tests/artifacts/extended-live.json
 !tests/artifacts/gateway-qwen-verification.json
 !tests/artifacts/semifinal-browser.json
 !tests/artifacts/semifinal-comparison-before.json

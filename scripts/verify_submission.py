@@ -61,7 +61,7 @@ def main(args):
                          'requirements-lock.txt', 'tools/start_web.bat',
                          'docs/SEMIFINAL_ARCHITECTURE.md',
                          'docs/SEMIFINAL_AUDIT.md', 'docs/STARTUP.md', 'docs/REQUIREMENTS.md',
-                         'docs/EXPERIMENTS.md']:
+                         'docs/EXPERIMENTS.md', 'docs/DATA_CONTRACT.md']:
             assert 'LedgerFlow/' + required in names, required
         video = z.read('提交材料/赛题二ai冲冲冲.mp4')
         proof = json.loads(z.read('提交材料/辅助材料/video-verification.json'))
@@ -73,6 +73,7 @@ def main(args):
             clean = json.loads(z.read(clean_name))
             assert clean['passed'] and clean['cleanInstall'] and clean['realModelTurns'] >= 10
             assert clean['complexModelTurns'] >= 8
+            assert clean['extendedModelCases'] >= 11
             assert clean['testedRuntimeSha256'] == runtime, 'Production files changed since clean-install acceptance'
             report['matchesCleanInstallRuntime'] = True
         assert archive.stat().st_size < 500_000_000 and len(video) < 500_000_000
@@ -90,6 +91,10 @@ def main(args):
                            LLM_API_BASE=cfg.model.api_base, LLM_MODEL=cfg.model.model_name,
                            LLM_ENABLE_THINKING=str(cfg.model.enable_thinking).lower() if cfg.model.enable_thinking is not None else '',
                            DB_PATH=str(Path(folder) / 'isolated.db'), PYTHONUTF8='1')
+                # Disable inherited machine-wide indexes (some workstations add
+                # unavailable NVIDIA feeds) without changing the user's settings.
+                env = {k:v for k,v in env.items() if not k.upper().startswith('PIP_')}
+                env['PIP_CONFIG_FILE'] = os.devnull
 
                 def run(arguments):
                     result = subprocess.run([str(python), *arguments], cwd=project, env=env,
@@ -97,8 +102,11 @@ def main(args):
                     output = (result.stdout + result.stderr).replace(cfg.model.api_key, '[REDACTED]')
                     if result.returncode:
                         # Preserve failed real-model evidence before temporary extraction is removed.
-                        failed = project / ('tests/artifacts/complex-live.json' if arguments==['tests/complex_document_acceptance.py'] else 'tests/artifacts/semifinal-live.json')
-                        if failed.exists() and arguments in [['tests/semifinal_live_acceptance.py'],['tests/complex_document_acceptance.py']]:
+                        reports = {'tests/complex_document_acceptance.py': 'complex-live.json',
+                                   'tests/semifinal_live_acceptance.py': 'semifinal-live.json',
+                                   'tests/extended_live_acceptance.py': 'extended-live.json'}
+                        failed = project / 'tests/artifacts' / reports.get(arguments[0], 'no-report')
+                        if failed.exists() and arguments[0] in reports:
                             destination = ROOT / 'tests/artifacts/submission-review'
                             destination.mkdir(parents=True, exist_ok=True)
                             stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S')
@@ -108,14 +116,16 @@ def main(args):
                     return output
 
                 print('CLEAN INSTALL runtime lock + pytest', flush=True)
-                run(['-m', 'pip', '--isolated', 'install', '--index-url', 'https://pypi.org/simple',
-                     '--retries', '1', '--timeout', '20', '-q', '-r', 'requirements-lock.txt'])
+                install = ['-m', 'pip', 'install', '--retries', '1', '--timeout', '20', '-q', '-r', 'requirements-lock.txt']
+                install += ['--no-index', '--find-links', str(Path(args.wheelhouse).resolve())] if args.wheelhouse else ['--index-url', 'https://pypi.org/simple']
+                run(install)
                 regression = run(['-m', 'pytest', '-q'])
                 print(regression.strip(), flush=True)
                 report['regression'] = regression.strip()
                 smoke = run(['-c', "import server; c=server.app.test_client(); assert c.get('/').status_code==200; assert c.get('/api/init').status_code==200; assert c.get('/api/summary?user_id=U001&company_id=C001&month=9&year=2026').status_code==200; print('BOOT HTTP OK')"])
                 assert 'BOOT HTTP OK' in smoke
-                report.update(cleanInstall=True, boot=True, http=True, runtimeDependencies='requirements-lock.txt')
+                report.update(cleanInstall=True, boot=True, http=True, runtimeDependencies='requirements-lock.txt',
+                              dependencySource='local_wheels' if args.wheelhouse else 'pypi')
                 run(['scripts/package_submission.py'])
                 report['repackageFromExtractedSource'] = True
                 print('REAL MODEL semifinal platform acceptance', flush=True)
@@ -135,16 +145,26 @@ def main(args):
                 report['complexModelTurns']=len(complex_report['turns'])
                 (ROOT/'tests/artifacts/complex-live.json').write_text(
                     json.dumps(complex_report,ensure_ascii=False,indent=2),encoding='utf-8')
+                print('REAL MODEL extended bank/payroll Harness acceptance', flush=True)
+                run(['tests/extended_live_acceptance.py'])
+                extended=json.loads((project/'tests/artifacts/extended-live.json').read_text(encoding='utf-8'))
+                assert extended['passed'] and len(extended['cases'])>=11
+                assert all(case.get('assertionsPassed') for case in extended['cases'])
+                assert all(extended['readOnlyVerified'].values())
+                report['extendedModelCases']=len(extended['cases'])
+                (ROOT/'tests/artifacts/extended-live.json').write_text(
+                    json.dumps(extended,ensure_ascii=False,indent=2),encoding='utf-8')
                 print('EXTRACTED REAL MODEL ACCEPTANCE PASSED', flush=True)
     report['passed'] = True
     SUPPORT.mkdir(parents=True, exist_ok=True)
     output = SUPPORT / 'final-integrity.json' if args.integrity_only else ROOT / 'tests/artifacts/submission-clean-verification.json'
     output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps({k:v for k,v in report.items() if k!='testedRuntimeSha256'}, ensure_ascii=False, indent=2))
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--archive', default=str(SUBMISSION / '赛题二ai冲冲冲.zip'))
     parser.add_argument('--integrity-only', action='store_true')
+    parser.add_argument('--wheelhouse', help='Optional local wheels for a network-independent clean install')
     main(parser.parse_args())

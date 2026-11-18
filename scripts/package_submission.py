@@ -38,6 +38,7 @@ def main():
     for name in [
         'README.md', 'regression-final.txt', 'semifinal-live.json', 'semifinal-browser.json',
         'complex-live.json', 'gateway-qwen-verification.json',
+        'extended-live.json',
         'semifinal-comparison-before.json', 'semifinal-comparison-after.json',
         'provider-failure-example.json', 'submission-clean-verification.json',
     ]:
@@ -72,6 +73,9 @@ def main():
     complex_report=json.loads((ROOT/'tests/artifacts/complex-live.json').read_text(encoding='utf-8'))
     assert complex_report['passed'] and len(complex_report['turns']) >= 8
     assert all(turn.get('assertionsPassed') for turn in complex_report['turns'])
+    extended = json.loads((ROOT/'tests/artifacts/extended-live.json').read_text(encoding='utf-8'))
+    assert extended['passed'] and len(extended['cases']) >= 11
+    assert all(case.get('assertionsPassed') for case in extended['cases'])
     assert browser['passed']
     assert comparison['completed'] and comparison['passedCriteria'] == comparison['totalCriteria']
     assert video['passed'] and video['seconds'] < 300
@@ -93,6 +97,7 @@ def main():
         'file': archive.name, 'files': len(entries) + 1, 'bytes': archive.stat().st_size,
         'sha256': hashlib.sha256(archive.read_bytes()).hexdigest(), 'credentialScan': 'passed',
         'liveTurns': len(live['turns']), 'comparison': f"{comparison['passedCriteria']}/{comparison['totalCriteria']}",
+        'complexModelTurns': len(complex_report['turns']), 'extendedModelCases': len(extended['cases']),
         'demoSeconds': video['seconds'], 'team': 'ai冲冲冲', 'participation': '个人参赛',
         'challenge': '赛题二',
         'video': {'file': final_video.name, 'bytes': final_video.stat().st_size,

@@ -55,7 +55,7 @@ DB_PATH=data/runtime/app.db
 
 进程环境变量优先于 `.env`。网页“设置”页也可填写、测试并保存本机 API 配置；读取时只返回密钥掩码。API Base 填兼容服务根地址，不附加 `/chat/completions`。接口需要兼容 Chat Completions、JSON 模式和流式响应；当前网关为 `https://yxaihub.yunzhangfang.com/v1`，真实验收模型为 `qwen3.8-max`。旧版 `DEEPSEEK_API_*` 变量仅作为迁移兼容，不再作为示例配置。
 
-首次启动从 `assets/02_示例数据.xlsx` 导入两家企业、两名模拟用户、40 张发票、48 条流水，从业务规则文档导入规则。`assets/complex_cases/` 另含 8 份合成业务文件（Excel、Word、PDF）、案例说明及可复核期望值，需在资料库按需上传，不会自动混入官方账套。日常数据库保存在 `data/runtime/app.db`，后续启动不会覆盖已保存的内容。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份切换用于比赛演示，尚未集成真实账号登录。
+首次启动从 `assets/02_示例数据.xlsx` 导入两家企业、两名模拟用户、40 张发票、48 条流水，从业务规则文档导入规则。`assets/complex_cases/` 保留基准资料，`assets/extended_cases/` 另含银行 CSV、字段变体工资与代发回单、费用报销和字段约定文档，需在资料库按需上传，不会自动混入官方账套。系统新增 `inspect_document_schema` 字段契约工具：先展示字段类型、空值率、唯一性、示例和同义候选，再执行统一分析/核对；候选不唯一时要求明确，不静默猜金额口径。日常数据库保存在 `data/runtime/app.db`，后续启动不会覆盖已保存的内容。U001 可读写两家企业；U002 只读甲企业、无乙企业权限。身份切换用于比赛演示，尚未集成真实账号登录。
 
 Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理等待；删除此项可使用供应商默认模式，设为 `true` 可启用。该选项只对名称以 `qwen` 开头的模型发送，其他兼容服务不携带该参数。网页保存配置会保留这类本地选项及旧配置注释。
 
@@ -67,10 +67,12 @@ Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理�
 2. 询问“检查本期全部发票用途，保留待办，优先处理 F009”，查看规则版本、缺口清单和任务进度。
 3. 补充用途并要求更正，先检查预览；确认前台账不变，确认后回读实际值，再重复确认验证幂等。
 4. 在确认保存前新建对话，点击“继续任务”，验证预览恢复后再确认保存；到“记忆与上下文”更正一条长期偏好。
-5. 在“Agent 与能力”创建 Skill/Agent，在“资料库”上传 Excel、Word 或 PDF，执行分组统计和跨文件核对。
+5. 在“Agent 与能力”创建 Skill/Agent，在“资料库”上传 Excel、CSV、Word 或 PDF；先执行字段契约检查，再按部门、状态、期间分析和跨文件核对。
 6. 展开“执行轨迹”查看阶段、工具参数、完整结果、规则/记忆依据及逐次模型输入；断线后使用“恢复回复”。
 
 更完整的现场脚本见 [`作品使用说明.md`](作品使用说明.md)，复赛要求逐项对照见 [`docs/SEMIFINAL_AUDIT.md`](docs/SEMIFINAL_AUDIT.md)。
+
+扩展资料按 [`数据契约`](docs/DATA_CONTRACT.md) 接入：资料库提供“字段与质量”检查；不同表头可显式映射，左右表分别筛选期间与状态；通用逐行加减工具验证工资扣款等勾稽关系。多个金额/日期候选先明确选择，文件汇总回复还会核对金额依据，校正原因保留在执行记录中。银行、薪酬和费用均使用同一任务流程。
 
 ## 验收与打包
 
@@ -83,6 +85,9 @@ Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理�
 
 # 合成复杂文档端到端验收（真实模型、HTTP 上传、SSE、工具证据）
 .venv\Scripts\python.exe tests\complex_document_acceptance.py
+
+# 换字段银行/薪酬/费用资料验收（真实模型、字段契约、同义键核对）
+.venv\Scripts\python.exe tests\extended_live_acceptance.py
 
 # 同模型对照实验（已有结果随项目提供；重新运行会调用真实 API）
 .venv\Scripts\python.exe scripts\benchmark_semifinal.py --project . --report tests\artifacts\semifinal-comparison-after.json
@@ -105,6 +110,7 @@ Qwen 网关支持 `LLM_ENABLE_THINKING=false`，当前用它减少隐藏推理�
 | 业务回归、权限、规则和事务 | `python -m pytest -q` | `tests/artifacts/regression-final.txt` |
 | 文件分析、批量办理、协作与长上下文 | `tests/semifinal_live_acceptance.py` | `tests/artifacts/semifinal-live.json` |
 | 多表工资、PDF 对账、复合键、Word 版本和不可信引用 | `tests/complex_document_acceptance.py` | `tests/artifacts/complex-live.json` |
+| 换字段银行 CSV、薪酬代发、逐行勾稽、口径追问与异常阻断 | `tests/extended_live_acceptance.py` | `tests/artifacts/extended-live.json` |
 | 网关模型列表、对话、JSON 与流式协议 | 真实 HTTP 验证 | `tests/artifacts/gateway-qwen-verification.json` |
 | 页面配置、文件版本、会话与移动端 | `tests/semifinal_browser_smoke.py` | `tests/artifacts/semifinal-browser.json` |
 | 全新安装、HTTP 启动、回归与真实 API | `scripts/verify_submission.py` | `tests/artifacts/submission-clean-verification.json` |
@@ -123,7 +129,7 @@ ZIP 中的 `LedgerFlow/` 是可运行源码，`提交材料/` 是视频与辅助
 
 模型只能选择受约束的语义字段和操作，不能提交 SQL/Python。金额使用 Decimal 计算，查询无数据、权限不足、日期非法或 API 失败均会明确反馈。当前账套只允许修改发票用途和备注，银行流水只读；系统不执行付款、申报、记账或自动推断发票与流水的付款关系。
 
-项目是本地单进程工作台，SQLite 使用 WAL。多实例部署还需外部锁、账号认证和集中任务队列。扫描 PDF 需先 OCR；复杂法律条款需补充经过审核的规则策略。
+项目是本地单进程工作台，SQLite 使用 WAL。多实例部署还需外部锁、账号认证和集中任务队列。扫描 PDF 需先 OCR；复杂法律条款需补充经过审核的规则策略。完整支持业务、格式、字段含义和评审数据契约见 [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)。
 
 ## 项目结构
 
@@ -131,7 +137,7 @@ ZIP 中的 `LedgerFlow/` 是可运行源码，`提交材料/` 是视频与辅助
 
 ```text
 winning-project/
-├─ assets/       # 主办方原始资料与 complex_cases/ 合成案例
+├─ assets/       # 主办方原始资料、complex_cases/ 与 extended_cases/ 合成案例
 ├─ docs/         # 启动、设计、复赛要求和验收说明
 ├─ scripts/      # 打包、完整性校验、对照实验
 ├─ src/          # 配置、Agent、记忆、规则、数据、平台与财务工具
@@ -146,7 +152,7 @@ winning-project/
 └─ README.md     # 项目主文档
 ```
 
-`src/` 含 25 个 Python 文件；`tests/` 含 10 个回归模块和 3 个验收脚本；`docs/` 含 7 份文档；`assets/` 含 3 份主办方原始资料，`complex_cases/` 另含 8 份业务文件和 2 份案例说明/期望值。数量不含缓存和本地运行产物。
+`src/` 含平台与业务 Python 模块；`tests/` 含回归、字段契约和真实验收脚本；`docs/` 含启动、架构、审计和数据契约文档；`assets/` 含主办方原始资料、`complex_cases/` 基准案例和 `extended_cases/` 换字段案例。数量不含缓存和本地运行产物。
 
 ## 常见问题
 
@@ -171,5 +177,6 @@ winning-project/
 - [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md)：赛题要求对照。
 - [`docs/EXPERIMENTS.md`](docs/EXPERIMENTS.md)：实验方法、结果与限制。
 - [`docs/DESIGN.md`](docs/DESIGN.md)：工程方案和参考取舍。
+- [`docs/DATA_CONTRACT.md`](docs/DATA_CONTRACT.md)：银行、薪酬、费用、发票和制度资料的字段契约与统一验收方式。
 
 第三方前端库及许可证随 `static/vendor/` 提供，无 CDN 依赖，来源与许可说明见 [`static/vendor/README.md`](static/vendor/README.md)。Python 依赖遵循各包自带许可证；`assets/` 保留主办方原始资料。

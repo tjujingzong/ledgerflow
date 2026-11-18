@@ -34,7 +34,7 @@ PLAN_TOOL = {'type': 'function', 'function': {
                     'priority_invoice_id','memory_id','memory_content','authorization_quote']}}}
 
 # A single validated plan can describe independent reads and scoped batch edits.
-PERIOD_TOOLS = TaskService.READ_TOOLS - {'check_user_permission','search_documents','read_document','analyze_document','compare_documents','read_conversation'}
+PERIOD_TOOLS = TaskService.READ_TOOLS - {'check_user_permission','search_documents','inspect_document_schema','validate_document_rows','read_document','analyze_document','compare_documents','read_conversation'}
 properties = PLAN_TOOL['function']['parameters']['properties']
 properties['intent']['enum'].extend(['batch_change','collaborate'])
 properties['queries']['maxItems'] = 12
@@ -54,7 +54,7 @@ PLANNING_PROMPT = """你负责选择提供的一个规划工具，把用户当�
 复赛平台能力：仅可选择当前Agent已授权的工具，Agent配置只控制本轮职责，不能扩大用户权限。
 用户明确提出的任务范围、禁止操作或口径限制，逐字放入constraints数组并在后续规划中遵守；没有新限制时[]。限制与本轮请求冲突时先追问，不能忽略限制。
 “先预览、尚不保存”约束的是预览阶段，之后用户明确确认该预览时可以confirm；不是永久禁止保存。constraints仅填本轮新限制，已有约束由程序保留。confirm时changes/cancel_invoice_ids/delegations必须[]，authorization_quote只引用当前这一条用户消息，不能引用之前的确认。
-文件问题使用文件清单中的真实document_id、table_id和完整列名。Excel/Word金额计算用analyze_document，按明确金额列sum/average/min/max/group，不能心算或猜应发/实发。PDF文字按页检索和回溯；缺少可靠结构化表格则如实说明。检索用search_documents，必要时read_document原文；跨表按用户明确关联键用compare_documents。文件查询不必追问账期。文件名、表头或多个金额列歧义时conversation追问，不能随意选文件。
+文件问题使用文件清单中的真实document_id、table_id和完整列名。新文件或表头变化时先用inspect_document_schema读取字段契约、推断类型、空值率、唯一性和候选含义，再用analyze_document按明确金额列sum/average/min/max/group，不能心算或猜应发/实发、含税/不含税。CSV、Excel、Word金额计算均返回原文行号；PDF文字按页检索和回溯，缺少可靠结构化表格则如实说明。检索用search_documents，必要时read_document原文；跨表按用户明确关联键用compare_documents，可使用唯一的业务同义字段映射。文件查询不必追问账期。文件名、表头或多个金额/日期/关联键候选时conversation追问，不能随意选文件。
 用户明确要求批量修改，或正在处理批次的局部更正，用batch_change并填写changes（invoice_id/field/value）与cancel_invoice_ids。每项新值必须逐字来自用户。局部更正只发变化项，其余由系统保留；取消某张只填写cancel_invoice_ids。整个批次确认用confirm，先预览再下一轮明确确认。当前存在批次时单张更正也用batch_change，不改成change覆盖剩余事项。
 批次缺少某张内容时仍用batch_change，保留该张value=null，程序会保存全部未完成槽位。补充时仅填写本轮明确的新值，继承其他槽位；不能遗漏其他未完成项目。
 对于明确的多职责复核、用户要求分析员/复核员协作，可以使用collaborate和delegations（agent_id与goal），只委派授权清单中的Agent；委派仅可读、不能保存或代用户确认。普通单项查询直接query。每轮至多12个查询步骤，不执行任意代码或SQL。
@@ -245,13 +245,251 @@ class ConversationWorkflow:
         if name in PERIOD_TOOLS:
             arguments.setdefault('month', self.month)
             arguments.setdefault('year', self.year)
+        if name in {'analyze_document', 'compare_documents', 'validate_document_rows'}:
+            # A clarification turn often omits the file name (for example,
+            # “用交易日期、代发金额继续”).  Keep the document/table binding
+            # captured when the previous turn asked for disambiguation.  This
+            # prevents a model from selecting a similarly named file from a
+            # large catalog while still requiring the user to state the raw
+            # columns explicitly.
+            self._apply_pending_document_binding(name, arguments)
+            if name == 'analyze_document':
+                self._ensure_explicit_document_period(arguments)
+            self.check_document_selections(name, arguments)
         task, result = self.tasks.execute_read(self.user, self.company, name, arguments,
                                                f'{self.run_id}_{len(self.actions)}_{uuid.uuid4().hex[:8]}')
         self.action(name, arguments, result.data, result.error)
         self.actions[-1]['taskId'] = task['id']
         if not result.success:
             raise TaskError(result.error)
+        if name == 'inspect_document_schema':
+            self._remember_pending_schema(result.data)
+        if name in {'analyze_document', 'compare_documents', 'validate_document_rows'}:
+            self.progress.pop('pendingDocument', None)
+            self.remember_progress()
         return result.data
+
+    def _remember_pending_schema(self, data):
+        """Retain ambiguous raw headers discovered before a calculation turn."""
+        from src.platform.documents import canonical_candidates
+        if not isinstance(data, dict) or not isinstance(data.get('document'), dict):
+            return
+        document = data['document']
+        tables = data.get('tables') or []
+        for table in tables:
+            headers = [column.get('name') for column in table.get('columns', [])
+                       if isinstance(column, dict) and column.get('name')]
+            ambiguous = [column for column in table.get('columns', [])
+                         if isinstance(column, dict) and column.get('ambiguous')]
+            fields = []
+            for column in ambiguous:
+                for meaning in column.get('canonicalCandidates') or []:
+                    candidates = [header for header in headers
+                                  if meaning in canonical_candidates(header)]
+                    if len(candidates) > 1 and not any(item.get('meaning') == meaning for item in fields):
+                        fields.append({'meaning': meaning, 'candidates': candidates})
+            if fields:
+                self.progress['pendingDocument'] = {
+                    'document_id': document.get('id'), 'name': document.get('name'),
+                    'version': document.get('version'), 'sha256': document.get('sha256'),
+                    'table_id': table.get('id'), 'fields': fields,
+                }
+                self.remember_progress()
+                return
+
+    def _apply_pending_document_binding(self, name, arguments):
+        from src.platform.documents import Documents
+        pending = self.progress.get('pendingDocument')
+        if not isinstance(pending, dict) or not pending.get('document_id'):
+            return
+        # An explicit file name in the current turn wins.  Otherwise a raw
+        # candidate named in the clarification is sufficient evidence that
+        # this is a continuation of the pending choice.
+        message = getattr(self, 'input_message', '') or ''
+        selected = {}
+        for item in pending.get('fields', []):
+            meaning = item.get('meaning')
+            candidates = item.get('candidates') or []
+            hits = [column for column in candidates if column and column in message]
+            if len(hits) == 1:
+                selected[meaning] = hits[0]
+        if not selected:
+            return
+        try:
+            catalog = Documents(self.db).list(self.user, self.company)
+        except Exception:
+            catalog = []
+        other_file_named = any(
+            item.get('name') and item.get('name') != pending.get('name') and item['name'] in message
+            for item in catalog
+        )
+        if other_file_named or (pending.get('name') and pending['name'] in message):
+            # If a different file is named, leave the model's explicit choice
+            # alone.  The pending file name itself is also safe to honor.
+            if other_file_named:
+                return
+        binding = pending['document_id']
+        arguments['document_id'] = binding
+        arguments['table_id'] = pending.get('table_id') or arguments.get('table_id')
+        meaning_for = {}
+        for item in pending.get('fields', []):
+            if item.get('meaning') in selected:
+                meaning_for[item['meaning']] = selected[item['meaning']]
+
+        def replace(value):
+            if not isinstance(value, str):
+                return value
+            from src.platform.documents import canonical_candidates
+            meanings = canonical_candidates(value)
+            for meaning, raw in meaning_for.items():
+                if value == meaning or meaning in meanings:
+                    return raw
+            return value
+
+        if name == 'compare_documents':
+            # Pending bindings are only applied to the side that generated the
+            # ambiguity; other-side explicit choices remain untouched.
+            if arguments.get('left_id') == binding or not arguments.get('left_id'):
+                arguments['left_id'] = binding
+                arguments['left_table'] = pending.get('table_id') or arguments.get('left_table')
+                arguments['key_columns'] = [replace(item) for item in arguments.get('key_columns', [])]
+                if arguments.get('value_column') is not None:
+                    arguments['value_column'] = replace(arguments['value_column'])
+            return
+        if arguments.get('value_column') is not None:
+            arguments['value_column'] = replace(arguments['value_column'])
+        if isinstance(arguments.get('group_by'), list):
+            arguments['group_by'] = [replace(item) for item in arguments['group_by']]
+        if isinstance(arguments.get('filters'), list):
+            arguments['filters'] = [dict(item, field=replace(item.get('field')))
+                                    if isinstance(item, dict) else item
+                                    for item in arguments['filters']]
+
+    def _ensure_explicit_document_period(self, arguments):
+        """Keep an explicit month in a file query from becoming an all-period sum.
+
+        Document tools intentionally do not inherit the page's accounting month
+        because a workbook may contain several date meanings.  When the user
+        explicitly names a month and the selected table has exactly one date or
+        period column, add the deterministic filter.  Multiple candidates still
+        go through the normal clarification gate.
+        """
+        import re
+        message = getattr(self, 'input_message', '') or ''
+        match = re.search(r'(20\d{2})[-/年](?:0?(\d{1,2}))(?:月)?|(?<!\d)(\d{1,2})月', message)
+        if not match:
+            return
+        year = match.group(1) or str(self.year or '')
+        month = match.group(2) or match.group(3)
+        if not year or not month:
+            return
+        period = f'{int(year):04d}-{int(month):02d}'
+        filters = arguments.get('filters') or []
+        if any(isinstance(item, dict) and item.get('field') for item in filters):
+            from src.platform.documents import Documents, canonical_candidates
+            identifier = arguments.get('document_id')
+            if identifier:
+                meta, table = Documents(self.db).table(self.user, self.company, identifier, arguments.get('table_id'))
+                date_columns = [header for header in table['headers']
+                                if set(canonical_candidates(header)) & {'date', 'period'}]
+                filtered = [item.get('field') for item in filters if isinstance(item, dict)]
+                if any(set(canonical_candidates(field)) & {'date', 'period'} for field in filtered):
+                    return
+        identifier = arguments.get('document_id')
+        if not identifier:
+            return
+        from src.platform.documents import Documents, canonical_candidates
+        meta, table = Documents(self.db).table(self.user, self.company, identifier, arguments.get('table_id'))
+        date_columns = [header for header in table['headers']
+                        if set(canonical_candidates(header)) & {'date', 'period'}]
+        if len(date_columns) == 1:
+            arguments['filters'] = [*filters, {'field': date_columns[0], 'op': 'contains', 'value': period}]
+        elif len(date_columns) > 1:
+            # Let check_document_selections persist the binding and ask the
+            # user which date meaning to use; never guess between dates.
+            return
+        else:
+            raise TaskError('文件没有可识别的日期或期间列，无法按指定月份统计；请明确筛选口径。')
+
+    def check_document_selections(self, name, arguments):
+        """A model's raw column choice is not evidence of user disambiguation."""
+        from src.platform.documents import Documents, canonical_candidates, resolve_column, FIELD_CONTRACT
+        docs = Documents(self.db)
+        groups = []
+        if name == 'compare_documents':
+            groups = [(arguments.get('left_id'), arguments.get('left_table'),
+                       [*arguments.get('key_columns', []), arguments.get('value_column')], arguments.get('left_filters')),
+                      (arguments.get('right_id'), arguments.get('right_table'),
+                       [*arguments.get('right_key_columns', arguments.get('key_columns', [])),
+                        arguments.get('right_value_column') or arguments.get('value_column')], arguments.get('right_filters'))]
+        else:
+            columns = [arguments.get('value_column'), *arguments.get('group_by', [])]
+            if name == 'validate_document_rows':
+                columns += [check.get('target_column') for check in arguments.get('checks', [])]
+                columns += [term.get('column') for check in arguments.get('checks', []) for term in check.get('terms', [])]
+            groups = [(arguments.get('document_id'), arguments.get('table_id'), columns, arguments.get('filters'))]
+        selections = dict(self.progress.get('documentFields', {}))
+        missing = set()
+        pending_fields = []
+        for identifier, table_id, columns, filters in groups:
+            meta, table = docs.table(self.user, self.company, identifier, table_id)
+            binding = f"{meta['id']}:{meta['sha256']}:{table['id']}"
+            explicit = set(selections.get(binding, []))
+            columns += [item.get('field') for item in filters or [] if isinstance(item, dict)]
+            for column in columns:
+                if not column:
+                    continue
+                try:
+                    raw = resolve_column(table['headers'], column)
+                except TaskError:
+                    # resolve_column deliberately refuses a canonical name
+                    # when several raw headers match it.  Capture that
+                    # ambiguity here so a continuation can bind the file and
+                    # wait for the user's explicit raw choice.
+                    meanings = canonical_candidates(column)
+                    candidates_by_meaning = {
+                        meaning: [header for header in table['headers']
+                                  if meaning in canonical_candidates(header)]
+                        for meaning in meanings
+                    }
+                    ambiguous = {meaning: candidates for meaning, candidates in candidates_by_meaning.items()
+                                 if len(candidates) > 1}
+                    if not ambiguous:
+                        raise
+                    for meaning, candidates in ambiguous.items():
+                        pending_fields.append({'meaning': meaning, 'candidates': candidates})
+                        missing.add(FIELD_CONTRACT[meaning]['label'] + '：' + ' / '.join(candidates))
+                    continue
+                for meaning in canonical_candidates(raw):
+                    candidates = [h for h in table['headers'] if meaning in canonical_candidates(h)]
+                    if len(candidates) > 1:
+                        pending_fields.append({'meaning': meaning, 'candidates': candidates})
+                        if raw in getattr(self, 'input_message', ''):
+                            explicit.add(raw)
+                        elif raw not in explicit:
+                            missing.add(FIELD_CONTRACT[meaning]['label'] + '：' + ' / '.join(candidates))
+            if explicit:
+                selections[binding] = sorted(explicit)[-40:]
+        if missing:
+            # Persist only the safe file/table binding and the ambiguous raw
+            # candidates.  No column is selected until the user names it.
+            if pending_fields:
+                first_identifier, first_table = groups[0][0], groups[0][1]
+                try:
+                    meta, table = docs.table(self.user, self.company, first_identifier, first_table)
+                    self.progress['pendingDocument'] = {
+                        'document_id': meta['id'], 'name': meta['name'],
+                        'version': meta['version'], 'sha256': meta['sha256'],
+                        'table_id': table['id'],
+                        'fields': pending_fields,
+                    }
+                    self.remember_progress()
+                except TaskError:
+                    pass
+            raise TaskError('文件存在多个候选，尚未计算；请明确采用的原文列名：' + '；'.join(sorted(missing)))
+        if selections != self.progress.get('documentFields', {}):
+            self.progress['documentFields'] = dict(list(selections.items())[-12:])
+            self.remember_progress()
 
     def refresh_review(self, priority=None):
         data = self.read('check_purpose_compliance', {'month': self.month, 'year': self.year})
@@ -444,6 +682,7 @@ class ConversationWorkflow:
         self.remember_progress()
 
     def apply(self, plan, message):
+        self.input_message = message
         intent = plan.get('intent')
         if intent not in PLAN_TOOL['function']['parameters']['properties']['intent']['enum']:
             raise TaskError('模型返回了不支持的任务计划，请重试。')
@@ -492,7 +731,23 @@ class ConversationWorkflow:
                         raise TaskError('查询目标尚未明确，请补充要查询的资料或口径。')
                     for query in queries:
                         arguments = query['arguments']
-                        self.read(query['name'], json.loads(arguments) if isinstance(arguments, str) else arguments)
+                        try:
+                            self.read(query['name'], json.loads(arguments) if isinstance(arguments, str) else arguments)
+                        except TaskError as exc:
+                            # A single model plan may optimistically include
+                            # schema discovery and a calculation in the same
+                            # turn.  If the schema proves that the calculation
+                            # has multiple raw candidates, stop safely after
+                            # the discovery step and ask the user to choose;
+                            # do not mark the whole read request as failed.
+                            if '多个候选' in str(exc) or '尚未计算' in str(exc):
+                                self.progress.update(status='waiting_input', companyId=self.company,
+                                                      missing=['document_field'])
+                                self.remember_progress()
+                                self.outcome.update(status='waiting_input', missing=['document_field'])
+                                self.outcome['progress'] = self.progress
+                                return self.outcome
+                            raise
                 self.outcome['status'] = 'completed'
             elif intent == 'change':
                 self.prepare(plan)

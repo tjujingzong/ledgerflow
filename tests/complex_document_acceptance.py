@@ -183,7 +183,7 @@ def main(resume=False):
             assert '"page": 2' in sources, sources
         run('contract_source',
             '请从《07_合同验收说明.pdf》中查找付款申请最晚日期，给出页码和原文依据；该文件没有可靠结构化金额表时不要自行计算金额。',
-            ('search_documents',), (contract_check,))
+            ('search_documents|read_document',), (contract_check,))
 
         def policy_check(done, record, item):
             assert '25日' in done['reply'] or '2026-09-25' in done['reply']

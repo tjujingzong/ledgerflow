@@ -117,10 +117,11 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 | `docs/SEMIFINAL_AUDIT.md` | 官方要求、加分方向与验收逐项对照 |
 | `docs/STARTUP.md` | 本启动、验收和故障说明 |
 | `docs/PROJECT_STRUCTURE.md` | 目录树、文件数量、模块职责和交付边界 |
+| `docs/DATA_CONTRACT.md` | 支持业务、文件格式、字段含义、显式映射和评审新数据准备 |
 | `docs/REQUIREMENTS.md` | 官网基础要求与加分项对照 |
 | `docs/EXPERIMENTS.md` | 测试范围、真实API对比与限制 |
 | `docs/DESIGN.md` | 更详细的工程设计与参考 |
-| `assets/` | 主办方原始三个文件，字节未修改 |
+| `assets/` | 官方三份原始文件字节未修改；complex_cases/ 与 extended_cases/ 分别保存合成基准和换字段资料 |
 | `tests/artifacts/` | 最终关键记录和验收报告 |
 | `../提交材料/` | 最终 ZIP、MP4、字幕、校验清单和提交说明 |
 | `MANIFEST.json` | ZIP 顶层的文件大小与 SHA256 清单；解压后位于 ZIP 根目录 |
