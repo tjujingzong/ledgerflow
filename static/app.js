@@ -15,7 +15,7 @@ async function api(endpoint, options = {}) {
 async function apiForm(endpoint, form) { const res=await fetch(`/api${endpoint}`,{method:'POST',body:form}); const body=await res.json().catch(()=>({})); if(!res.ok)throw new Error(body.error||`请求失败（${res.status}）`); return body; }
 function showToast(message, type='info') { const el=document.createElement('div'); el.className=`toast ${type}`; el.textContent=message; $('toastContainer').appendChild(el); while($('toastContainer').children.length>2)$('toastContainer').firstChild.remove(); setTimeout(()=>el.remove(),3500); }
 function query(kind) { const {year,month}=period(); return `company_id=${state.currentCompany}&user_id=${state.currentUser}&month=${month}&year=${year}`; }
-function setActiveTab(tab) { document.querySelectorAll('.nav-item').forEach(x=>(x.classList.toggle('active',x.dataset.tab===tab),x.dataset.tab===tab?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'))); document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${tab}`)); setMobileNavigation(false); }
+function setActiveTab(tab) { document.querySelectorAll('.nav-item').forEach(x=>(x.classList.toggle('active',x.dataset.tab===tab),x.dataset.tab===tab?x.setAttribute('aria-current','page'):x.removeAttribute('aria-current'))); document.querySelectorAll('.page').forEach(x=>x.classList.toggle('active',x.id===`page-${tab}`)); setMobileNavigation(false); window.scrollTo({top:0,behavior:"instant"}); }
 function navigate(tab) { setActiveTab(tab); const labels={dashboard:'总览',chat:'任务对话',invoicing:'发票台账',transactions:'银行流水',rules:'规则版本',memories:'记忆与上下文',logs:'执行轨迹',platform:'Agent 与能力',documents:'资料库'}; document.title=`${labels[tab]} · 账脉 LedgerFlow`; if(tab==='dashboard')loadDashboard(); if(tab==='invoicing')loadInvoices(); if(tab==='transactions')loadTransactions(); if(tab==='rules')loadRules(); if(tab==='memories')loadMemories(); if(tab==='logs')loadLogs(); if(tab==='platform')loadPlatform(); if(tab==='documents')loadDocuments(); if(tab==='chat')initChatSession().catch(()=>{}); }
 function syncContext(){
   const [year,month]=state.currentMonth.split('-');
@@ -269,6 +269,17 @@ document.addEventListener('DOMContentLoaded',()=>{
   matchMedia('(max-width:760px)').addEventListener('change',()=>setMobileNavigation(false));
   setMobileNavigation(false);
 });
+function renderExecutionReceipt(event){
+  if(!event.tool)return;
+  const names={analyze_finance:'财务明细分析',inspect_document_schema:'字段与质量检查',analyze_document:'资料统计',compare_documents:'跨表核对',validate_document_rows:'逐行公式核验',search_documents:'资料检索',read_document:'原文读取',check_invoice_compliance:'用途规则核验'};
+  let receipts=document.querySelector('.execution-receipts');
+  if(!receipts){receipts=document.createElement('div');receipts.className='execution-receipts';receipts.innerHTML='<p>已核对的操作</p>';document.querySelector('.plan-list')?.parentElement.appendChild(receipts);}
+  const result=event.result||{},row=document.createElement('div');row.className='execution-receipt';
+  const count=result.matchedCount??result.summary?.count;
+  const detail=event.error?'请查看执行记录中的异常':count!=null?`匹配 ${count} 条记录`:result.value!=null?`计算结果 ${result.value}`:'参数与结果已保留，可打开本次执行记录';
+  row.innerHTML=`${icon(event.error?'info':'check')}<div>${esc(names[event.tool]||event.tool)}<small>${esc(detail)}</small></div>`;
+  receipts.appendChild(row);
+}
 async function sendChat(e){
   e.preventDefault();if(chatState.busy)return;
   const pendingKey=`ledgerflow.pending.${state.currentUser}:${state.currentCompany}:${state.currentMonth}`;
@@ -288,6 +299,7 @@ async function sendChat(e){
   function paint(){frame=null;const box=$('chatMessages');const pinned=box.scrollHeight-box.scrollTop-box.clientHeight<130;bubble.innerHTML=renderMarkdown(markdown);if(pinned)box.scrollTop=box.scrollHeight;}
   function schedule(){if(frame===null)frame=requestAnimationFrame(paint);}
   updateTaskPlan('plan');
+  document.querySelector('.execution-receipts')?.remove();
   try{
     if(e.recovery&&pending?.session_id){chatState.sessionId=pending.session_id;chatState.contextKey=`${state.currentUser}:${state.currentCompany}:${state.currentMonth}`;}
     await initChatSession();resetWatchdog();
@@ -300,7 +312,7 @@ async function sendChat(e){
     if(!response.body||!response.headers.get('content-type')?.includes('text/event-stream'))throw new Error('接口没有返回回复流，请刷新页面后重试。');
     await LedgerSSE.consume(response.body.getReader(),event=>{
       resetWatchdog();
-      if(event.type==='status'){currentStage=event.stage;label.textContent=event.label;updateTaskPlan(event.stage,event.status==='failed');$('planHint').textContent=event.label;}
+      if(event.type==='status'){currentStage=event.stage;label.textContent=event.label;updateTaskPlan(event.stage,event.status==='failed');$('planHint').textContent=event.label;renderExecutionReceipt(event);}
       if(event.type==='answer_start'){markdown='';schedule();}
       if(event.type==='delta'){markdown+=event.text;label.textContent='正在生成回答…';schedule();}
       if(event.type==='error'){failed=true;streamError=event.message;label.textContent=event.message;}
@@ -377,5 +389,6 @@ document.addEventListener('DOMContentLoaded',()=>{
 function exportCSV(rows,name){if(!rows.length){showToast('没有可导出的数据','warning');return}const keys=Object.keys(rows[0]);const csv='\ufeff'+[keys.join(','),...rows.map(r=>keys.map(k=>JSON.stringify(r[k]??'')).join(','))].join('\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=name;a.click();URL.revokeObjectURL(a.href);}
 
 document.addEventListener('DOMContentLoaded',()=>{
-  $('documentUploadForm')?.addEventListener('submit',async e=>{e.preventDefault();const file=$('documentFile').files[0];if(!file)return;const form=new FormData();form.append('file',file);form.append('visibility',$('documentVisibility').value);form.append('user_id',state.currentUser);form.append('company_id',state.currentCompany);try{await apiForm('/documents/upload',form);showToast('资料已上传并建立版本','success');e.target.reset();loadDocuments();}catch(err){showToast(`上传失败：${err.message}`,'error');}});
+  $('documentFile')?.addEventListener('change',e=>{const file=e.target.files?.[0];const label=$('documentFileName');if(label)label.textContent=file?file.name:'选择资料文件';e.target.closest('.file-picker')?.classList.toggle('has-file',Boolean(file));});
+  $('documentUploadForm')?.addEventListener('submit',async e=>{e.preventDefault();const file=$('documentFile').files[0];if(!file)return;const form=new FormData();form.append('file',file);form.append('visibility',$('documentVisibility').value);form.append('user_id',state.currentUser);form.append('company_id',state.currentCompany);try{await apiForm('/documents/upload',form);showToast('资料已上传并建立版本','success');e.target.reset();const label=$('documentFileName');if(label)label.textContent='选择资料文件';$('documentFile')?.closest('.file-picker')?.classList.remove('has-file');loadDocuments();}catch(err){showToast(`上传失败：${err.message}`,'error');}});
 });

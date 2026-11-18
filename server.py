@@ -643,7 +643,7 @@ def create_app(config=None):
         return durable_runs.stream_chat()
 
     from src.platform.api import register
-    durable_runs=register(app,cfg,context,identity,chat_session,acquire_scope)
+    durable_runs=register(app,cfg,context,identity,chat_session,acquire_scope,lambda model_cfg: LLMClient(model_cfg))
     return app
 
 

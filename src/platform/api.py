@@ -9,8 +9,8 @@ from src.platform.runs import Runs
 from src.platform.batches import Batches
 
 
-def register(app, cfg, context, identity, session, acquire):
-    runs = Runs(cfg, session, identity, acquire)
+def register(app, cfg, context, identity, session, acquire, llm_factory):
+    runs = Runs(cfg, session, identity, acquire, llm_factory)
 
     @app.after_request
     def invalidate_changed_material(response):

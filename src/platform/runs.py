@@ -15,8 +15,9 @@ from src.data.database import Database
 class Runs:
     TERMINAL = {'completed', 'failed', 'interrupted'}
 
-    def __init__(self, cfg, session, identity, acquire):
+    def __init__(self, cfg, session, identity, acquire, llm_factory):
         self.cfg, self.session, self.identity, self.acquire = cfg, session, identity, acquire
+        self.llm_factory = llm_factory
 
     @staticmethod
     def recover(db):
@@ -70,7 +71,6 @@ class Runs:
 
     def worker(self, rid, scope, policy, message, mutex):
         from src.core.agent_loop import CoreAgent
-        from server import LLMClient
         from src.knowledge.knowledge_base import KnowledgeBase
         from src.memory.memory_manager import MemoryManager
         from src.tools.finance_tools import FinanceTools
@@ -88,7 +88,7 @@ class Runs:
             cfg = copy.deepcopy(self.cfg)
             cfg.model.model_name = policy['agent'].get('model') or cfg.model.model_name
             kb = KnowledgeBase(db)
-            agent = CoreAgent(db, kb, MemoryManager(db, cfg), FinanceTools(db, kb), LLMClient(cfg), cfg)
+            agent = CoreAgent(db, kb, MemoryManager(db, cfg), FinanceTools(db, kb), self.llm_factory(cfg), cfg)
             agent.policy = policy
             year, month = map(int, scope['current_month'].split('-')) if scope['current_month'] else (None, None)
             publish({'type': 'status', 'stage':'plan', 'status':'running','label':'已登记任务，可在断线后恢复回复',
