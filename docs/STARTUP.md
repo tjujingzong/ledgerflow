@@ -2,7 +2,7 @@
 
 个人参赛 · ai冲冲冲 · 赛题二：财税 Agent Harness 系统设计与实现
 
-本包包含可运行源码、原始赛题材料、复赛设计说明、验收记录和中文解说视频。评审建议先读根目录 `作品使用说明.md` 与 `自主创新说明.md`，再按下列步骤启动；无需重新制作视频或下载自动化测试浏览器。
+本包包含可运行源码、原始赛题材料、复赛设计说明和验收记录。评审建议先读根目录 `作品使用说明.md` 与 `自主创新说明.md`，再按下列步骤启动。
 
 ## 1 环境与安装
 
@@ -114,6 +114,18 @@ API Base 填根地址，不要加 `/chat/completions`。模型需要支持 JSON 
 | `作品使用说明.md` | 阅读顺序、验收入口、参赛信息 |
 | `自主创新说明.md` | 初赛基线、复赛改进与可复核证据 |
 | `docs/SEMIFINAL_ARCHITECTURE.md` | 复赛架构、流程与工程取舍 |
+| `docs/SEMIFINAL_AUDIT.md` | 复赛要求与高优先级能力逐项证据 |
+
+## 高优先级能力快速验收
+
+在网页“复核与更正”可以查看人工复核队列和票据更正生命周期。API 入口如下（所有请求仍需带当前用户和企业上下文）：
+
+- `GET/POST /api/reviews`，`POST /api/reviews/<case_id>/<start|resolve|reject|reopen>`：复核状态机。
+- `GET/POST /api/corrections`，`POST /api/corrections/<case_id>/<return|reopen|create_correction|approve|reject>`：原单与更正单关联。
+- `POST /api/documents/<document_id>/ocr`：提交 OCR 文本、`confidence`、`pages` 和 `amounts`；低置信度/冲突会自动生成复核任务。
+- `GET /api/chat/<session_id>/summary`：读取版本化长对话语义摘要；金额、规则和保存授权仍由当轮工具重新确认。
+- `GET /api/runs/<run_id>`：`run.metrics` 展示阶段耗时、token usage、重试和工具耗时。
+- `POST /api/reviews/cross-validate`：提交两个至四个独立只读结论；不一致时自动建立 `model_conflict` 复核任务。
 | `docs/SEMIFINAL_AUDIT.md` | 官方要求、加分方向与验收逐项对照 |
 | `docs/STARTUP.md` | 本启动、验收和故障说明 |
 | `docs/PROJECT_STRUCTURE.md` | 目录树、文件数量、模块职责和交付边界 |

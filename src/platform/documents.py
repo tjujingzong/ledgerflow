@@ -346,6 +346,7 @@ def summary_row(row):
 
 def parse(content, extension):
     chunks, tables, warnings = [], [], []
+    ocr = {'status': 'not_applicable', 'provider': None, 'confidence': None, 'pages': 0, 'conflicts': []}
     if extension in {'xlsx', 'docx'}:
         try:
             with ZipFile(BytesIO(content)) as z:
@@ -489,6 +490,7 @@ def parse(content, extension):
             raise TaskError('不支持加密PDF，请先提供可读取版本。')
         if len(reader.pages) > 300:
             raise TaskError('PDF超过300页，请拆分。')
+        ocr['pages'] = len(reader.pages)
         for index, page in enumerate(reader.pages, 1):
             text = page.extract_text() or ''
             if len(text) > 200000:
@@ -497,7 +499,11 @@ def parse(content, extension):
                 for offset in range(0, len(text), 1200):
                     chunks.append({'locator': {'page': index, 'offset': offset}, 'text': text[offset:offset + 1200]})
         if not chunks:
-            raise TaskError('未提取到文字。当前支持文字型PDF，扫描件需先OCR。')
+            # Keep the original scanned PDF in the source ledger.  OCR is an
+            # explicit, replaceable adapter step so a low-confidence result
+            # can be sent to human review instead of being silently guessed.
+            ocr.update(status='required', provider='pending')
+            warnings.append({'note': '未提取到文字；这是扫描型PDF。请运行OCR接入口并确认置信度与金额冲突。'})
         # Geometric extraction only; plain page text is never guessed into a table.
         import pdfplumber
         with pdfplumber.open(BytesIO(content)) as pdf:
@@ -525,7 +531,7 @@ def parse(content, extension):
         raise TaskError('文档文字总量过大，请拆分上传。')
     for index, item in enumerate(chunks, 1):
         item['chunkId'] = f'c{index}'
-    return {'chunks': chunks, 'tables': tables, 'warnings': warnings}
+    return {'chunks': chunks, 'tables': tables, 'warnings': warnings, 'ocr': ocr}
 
 
 class Documents:
@@ -538,11 +544,81 @@ class Documents:
                  'enabled': bool(row['enabled']), 'createdAt': row['created_at']}
         if parsed is not None:
             value.update(sha256=sha, format=fmt, chunkCount=len(parsed['chunks']), warnings=parsed['warnings'],
+                ocr=parsed.get('ocr') or {'status':'not_applicable'},
                 tables=[{k: t[k] for k in ['id', 'name', 'headers']} |
                         {'rowCount': len(t['rows']), 'headerRow': t.get('headerRow'),
                          'page': t.get('page')}
                         for t in parsed['tables']])
         return value
+
+    def run_ocr(self, user, company, document_id, request_payload=None):
+        """Run an optional OCR adapter or accept a human supplied OCR result.
+
+        The default install intentionally has no native OCR dependency. A
+        connector can POST ``text``, ``confidence`` and ``amounts``; the same
+        validation and conflict queue is used for Tesseract/cloud adapters.
+        """
+        from src.platform.reviews import Reviews
+        body=request_payload or {}
+        meta, parsed, content=self.get(user,company,document_id)
+        if meta.get('format') != 'pdf': raise TaskError('OCR只适用于PDF。')
+        confidence=body.get('confidence')
+        try: confidence=float(confidence) if confidence is not None else None
+        except (TypeError,ValueError): raise TaskError('OCR置信度必须是0到1之间的数字。')
+        if confidence is not None and not 0<=confidence<=1: raise TaskError('OCR置信度必须是0到1之间的数字。')
+        text=body.get('text')
+        provider=body.get('provider') or ('manual' if text else 'unavailable')
+        if not isinstance(text,str) or not text.strip():
+            try:
+                import pytesseract  # optional adapter, never a hard dependency
+                from pdf2image import convert_from_bytes
+                pages=convert_from_bytes(content, dpi=180, first_page=1, last_page=300)
+                text='\n'.join(pytesseract.image_to_string(page, lang=body.get('lang','chi_sim+eng')) for page in pages)
+                provider='pytesseract'; confidence=confidence if confidence is not None else .65
+            except Exception:
+                review=Reviews(self.db).create(user,company,'ocr','扫描PDF需要OCR',
+                    '当前环境未安装可用OCR适配器，请接入本地Tesseract或云OCR后重试。',
+                    source=document_id,payload={'documentId':document_id,'version':meta['version']},
+                    suggested_action='安装OCR适配器或由会计上传文字型PDF')
+                parsed.setdefault('ocr',{}).update(status='review_required',provider='unavailable',confidence=None)
+                self._save_parsed(meta['id'],meta['version'],parsed)
+                return {'status':'review_required','provider':'unavailable','reviewCaseId':review['case_id'],'confidence':None,'conflicts':[]}
+        if len(text)>MAX_CHARS: raise TaskError('OCR文本过大，请拆分PDF。')
+        pages=int(body.get('pages') or parsed.get('ocr',{}).get('pages') or 1)
+        chunks=[{'locator':{'page':min(index+1,pages),'ocr':True},'text':text[offset:offset+1600], 'part':offset//1600+1,
+                  'chunkId':f'ocr{offset//1600+1}'} for index,offset in enumerate(range(0,len(text),1600))]
+        conflicts=[]
+        extracted=body.get('amounts') or []
+        if not isinstance(extracted,list): raise TaskError('OCR金额应为数组。')
+        structured=[]
+        for table in parsed.get('tables',[]):
+            for row in table.get('rows',[]):
+                for key,val in row.get('values',{}).items():
+                    if any(x in str(key) for x in ('金额','合计','价税')):
+                        try: structured.append(str(number(val)))
+                        except TaskError: pass
+        for value in extracted:
+            try:
+                amount_value=str(number(value))
+            except TaskError:
+                continue
+            if structured and amount_value not in structured:
+                conflicts.append({'ocrAmount':amount_value,'structuredAmounts':structured[:20],'reason':'OCR金额与结构化资料不一致'})
+        parsed['chunks']=chunks; parsed.setdefault('ocr',{}).update(status='completed' if not conflicts and (confidence is None or confidence>=.85) else 'review_required',provider=provider,confidence=confidence,pages=pages,conflicts=conflicts)
+        self._save_parsed(meta['id'],meta['version'],parsed)
+        review_id=None
+        if confidence is not None and confidence<.85 or conflicts:
+            review=Reviews(self.db).create(user,company,'amount_conflict' if conflicts else 'ocr','OCR结果需要人工确认',
+                'OCR置信度低于0.85' if not conflicts else 'OCR识别金额与结构化金额冲突',source=document_id,
+                payload={'documentId':document_id,'version':meta['version'],'confidence':confidence,'conflicts':conflicts},
+                suggested_action='核对原始扫描页后确认金额与字段')
+            review_id=review['case_id']
+        now=stamp(); ocr_id='ocr_'+uuid.uuid4().hex[:12]
+        self.db.conn.execute('INSERT INTO ocr_runs VALUES (?,?,?,?,?,?,?,?,?)',(ocr_id,meta['id'],meta['version'],provider,parsed['ocr']['status'],confidence,pages,dumps(conflicts),now));self.db.conn.commit()
+        return {'ocrId':ocr_id,'status':parsed['ocr']['status'],'provider':provider,'confidence':confidence,'pages':pages,'conflicts':conflicts,'reviewCaseId':review_id}
+
+    def _save_parsed(self, document_id, version, parsed):
+        self.db.conn.execute('UPDATE document_versions SET parsed=? WHERE document_id=? AND version=?',(dumps(parsed),document_id,version));self.db.conn.commit()
 
     def get(self, user, company, document_id, version=None, include_disabled=False):
         self.registry.authorize(user, company)

@@ -25,6 +25,7 @@
       <button class="nav-item" data-tab="logs">{{ icon('trace') }}<span>执行轨迹</span></button>
       <button class="nav-item" data-tab="platform">{{ icon('settings') }}<span>Agent 与能力</span></button>
       <button class="nav-item" data-tab="documents">{{ icon('rules') }}<span>资料库</span></button>
+      <button class="nav-item" data-tab="reviews">{{ icon('shield') }}<span>复核与更正</span></button>
     </nav>
     <div class="sidebar-footer"><div class="operator-card"><span class="avatar" id="operatorAvatar">一</span><div><strong id="operatorName">测试用户一</strong><small>当前操作者</small></div></div></div>
   </aside>
@@ -92,6 +93,7 @@
       <div class="page" id="page-logs"><section class="page-intro"><div><h1>执行轨迹</h1><p>展开记录，查看阶段时间、工具参数、结果与规则依据</p></div></section><div class="logs-list" id="logsList"></div></div>
       <div class="page" id="page-platform"><section class="page-intro"><div><h1>Agent 与能力</h1><p>按职责启用 Agent、Skill 和 Tool；新版本在下一轮任务生效</p></div></section><div class="platform-grid" id="platformGrid"><div class="panel empty-state"><p>正在读取配置</p></div></div></div>
         <div class="page" id="page-documents"><section class="page-intro"><div><h1>资料库</h1><p>上传 Excel、CSV、Word 或文字型 PDF，按版本、字段和来源定位数据</p></div><form id="documentUploadForm" class="upload-inline"><label class="visibility-select">可见范围<select id="documentVisibility"><option value="private">仅我可见</option><option value="company">企业共享</option></select></label><label class="file-picker" for="documentFile"><span class="file-picker-icon">{{ icon('upload') }}</span><span><b id="documentFileName">选择资料文件</b><small>XLSX、CSV、DOCX、PDF · 单份最多 20 MB</small></span><input id="documentFile" type="file" accept=".xlsx,.csv,.docx,.pdf" required></label><button class="button button-dark" type="submit">上传资料 {{ icon('upload') }}</button></form></section><div class="documents-grid" id="documentsGrid"></div></div>
+        <div class="page" id="page-reviews"><section class="page-intro"><div><h1>复核与更正</h1><p>把不确定性显式交给会计：OCR低置信度、金额冲突、模型或业务异常都保留处理状态</p></div><button class="button button-dark" id="createReviewBtn">新建复核</button></section><div class="split-section"><section class="panel"><div class="panel-heading"><div><h2>人工复核队列</h2><span class="panel-meta">待确认 · 处理中 · 已解决</span></div></div><div id="reviewList" class="logs-list"></div></section><section class="panel"><div class="panel-heading"><div><h2>票据更正生命周期</h2><span class="panel-meta">原单、退回、更正单、关联和历史</span></div></div><div id="correctionList" class="logs-list"></div></section></div></div>
     </div>
   </main>
 </div>

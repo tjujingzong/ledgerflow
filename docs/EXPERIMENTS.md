@@ -6,14 +6,14 @@
 
 | 验证层 | 范围 | 证据 |
 | --- | --- | --- |
-| 程序回归 | 97 项，含平台注册、文件版本、批次事务、权限、规则、任务恢复、故障回滚、重复防护、SSE、输入预算，以及复杂文档/错误尺寸元数据/分组总额/精确预览槽位 | `tests/artifacts/regression-final.txt` |
+| 程序回归 | 113 项，含平台注册、文件版本、批次事务、权限、规则、任务恢复、故障回滚、重复防护、SSE、输入预算、复杂文档，以及人工复核/票据更正/OCR/长对话摘要 | `tests/artifacts/regression-final.txt`、`tests/test_high_priority_harness.py` |
 | 真实 API | 工资表分组、跨文件核对、Word 来源、批次预览/修订/确认、只读协作、长上下文和越权拒绝 | `tests/artifacts/semifinal-live.json` |
 | 复杂文档真实 API | 8 场景：多表工资、已审批正负金额、PDF 网格汇总、容差对账、复合关联键、合同页码、Word 新版本、外部引用指令隔离 | `tests/artifacts/complex-live.json` |
 | 新网关协议 | `qwen3.8-max` 模型列表、对话、JSON 模式及 SSE 增量 | `tests/artifacts/gateway-qwen-verification.json` |
 | 浏览器 | Agent/Skill 创建与版本历史、文件上传与来源、文件版本更新、会话切换和 390px 移动端布局 | `tests/artifacts/semifinal-browser.json` |
 | 同模型对照 | 初赛 4/12 条件通过，复赛 12/12 条件通过；同模型、同初始账套、同批量任务 | `tests/artifacts/semifinal-comparison-before.json`、`semifinal-comparison-after.json` |
 | 清洁安装 | 从提交 ZIP 解压、新建环境、固定依赖安装、回归、HTTP 启动和真实 API 验收 | `tests/artifacts/submission-clean-verification.json` |
-| 视频 | 200.960 秒、1920×1080、H.264/AAC、真实浏览器操作录屏，完整解码和字幕校验 | 项目上级 `提交材料/辅助材料/video-verification.json` |
+| 视频 | 约287.6秒（低于5分钟）、1920×1080、H.264/AAC、真实浏览器操作录屏，完整解码和字幕校验；末段补充最高优先级能力 | 项目上级 `提交材料/辅助材料/video-verification.json` |
 
 ## 对照实验
 

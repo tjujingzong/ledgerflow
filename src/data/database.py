@@ -81,6 +81,11 @@ class Database:
                 UNIQUE(company_id, invoice_id)
             )
         """)
+        invoice_columns={row[1] for row in cursor.execute('PRAGMA table_info(invoices)')}
+        if 'lifecycle_status' not in invoice_columns:
+            cursor.execute("ALTER TABLE invoices ADD COLUMN lifecycle_status TEXT NOT NULL DEFAULT 'active'")
+        if 'correction_of' not in invoice_columns:
+            cursor.execute("ALTER TABLE invoices ADD COLUMN correction_of TEXT")
 
         # 银行流水表
         cursor.execute("""
@@ -153,6 +158,8 @@ class Database:
             cursor.execute("ALTER TABLE run_records ADD COLUMN events TEXT NOT NULL DEFAULT '[]'")
         if 'model_inputs' not in {row[1] for row in cursor.execute('PRAGMA table_info(run_records)')}:
             cursor.execute("ALTER TABLE run_records ADD COLUMN model_inputs TEXT NOT NULL DEFAULT '[]'")
+        if 'metrics' not in {row[1] for row in cursor.execute('PRAGMA table_info(run_records)')}:
+            cursor.execute("ALTER TABLE run_records ADD COLUMN metrics TEXT NOT NULL DEFAULT '{}'")
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
@@ -622,8 +629,8 @@ class Database:
             cursor.execute(
                 """INSERT INTO run_records
                    (record_id, session_id, user_id, company_id, messages, tool_calls,
-                    memories_used, rules_applied, created_at, events, model_inputs)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                   memories_used, rules_applied, created_at, events, model_inputs, metrics)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     record.record_id, record.session_id, record.user_id,
                     record.company_id,
@@ -634,6 +641,7 @@ class Database:
                     record.created_at.isoformat(),
                     audit_json(record.events),
                     audit_json(record.model_inputs),
+                    audit_json(record.metrics),
                 )
             )
             return record.record_id

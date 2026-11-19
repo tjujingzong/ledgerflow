@@ -512,12 +512,14 @@ def create_app(config=None):
         tools = json.loads(row['tool_calls'] or '[]')
         rules = json.loads(row['rules_applied'] or '[]')
         memories = json.loads(row['memories_used'] or '[]')
+        metrics = json.loads(row['metrics'] or '{}') if 'metrics' in row.keys() else {}
         return dict(id=row['record_id'], sessionId=row['session_id'], userId=row['user_id'],
                     companyId=row['company_id'], createdAt=row['created_at'],
                     messageCount=len(messages), toolCount=len(tools),
                     messages=messages, tools=tools, rules=rules, memories=memories,
                     stages=json.loads(row['events'] or '[]'),
                     modelInputs=json.loads(row['model_inputs'] or '[]'),
+                    metrics=metrics,
                     events=_record_events(messages, tools, rules, memories))
 
     @app.get('/api/records')
@@ -565,6 +567,12 @@ def create_app(config=None):
         return jsonify(sessionId=sid, companyId=session['current_company'], period=session['current_month'], messages=messages,
                        agentId=selected['agent_id'] if selected else 'ledger',attachments=json.loads(selected['attachments']) if selected else [],
                        progress=MemoryManager(g.db,cfg).task(session['user_id'],session['current_company']))
+
+    @app.get('/api/chat/<sid>/summary')
+    def chat_summary(sid):
+        chat_session(sid)
+        row=g.db.conn.execute('SELECT document FROM conversation_summaries WHERE session_id=?',(sid,)).fetchone()
+        return jsonify(summary=json.loads(row['document']) if row else None)
 
     @app.post('/api/chat/<sid>/approval')
     def approve_chat_change(sid):

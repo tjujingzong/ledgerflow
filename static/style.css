@@ -84,6 +84,15 @@ h1,h2,h3,h4 { font-weight:500; }
 .text-button,.inline-link { display:inline-flex; align-items:center; justify-content:center; gap:8px; padding:4px 0; border:0; background:transparent; color:var(--verm); font-size:13px; font-weight:500; white-space:nowrap; }
 .text-button:hover,.inline-link:hover { color:#8f3c2a; text-decoration:underline; text-underline-offset:4px; }
 .panel,.hero-card,.brief-card,.metric-card,.rail-card,.rule-card,.memory-card,.trace-card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+.log-card { padding:16px 18px; border:1px solid var(--line); border-radius:10px; background:var(--surface); margin-bottom:10px; }
+.log-card-head { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.log-card p { margin:8px 0; color:var(--secondary); line-height:1.6; }
+.log-card small { color:var(--muted); }
+.trace-metrics { margin:14px 0; padding:14px 16px; background:#f4f6f6; border:1px solid var(--line); border-radius:8px; }
+.trace-metrics h4 { margin:0 0 10px; font-size:13px; }
+.metric-inline { display:flex; flex-wrap:wrap; gap:8px 18px; color:var(--muted); font-size:12px; }
+.metric-inline b { color:var(--ink); font-family:var(--mono); font-weight:600; }
+.trace-metrics details { margin-top:10px; }
 .hero-grid { display:grid; grid-template-columns:minmax(0,1.8fr) minmax(280px,1fr); gap:16px; }
 .hero-card,.brief-card { padding:24px; }
 .hero-card-top,.hero-main,.review-foot,.panel-heading,.table-summary,.chat-header { display:flex; align-items:center; justify-content:space-between; gap:16px; }

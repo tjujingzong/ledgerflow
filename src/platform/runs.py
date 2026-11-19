@@ -60,8 +60,11 @@ class Runs:
             policy = Registry(g.db).resolve(user, company, selected[0] if selected else 'ledger')
             rid = 'run_' + uuid.uuid4().hex
             with g.db._transaction() as conn:
-                conn.execute('INSERT INTO durable_runs VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+                conn.execute('''INSERT INTO durable_runs
+                    (run_id,session_id,user_id,company_id,request_key,fingerprint,status,input,result,agent_snapshot,created_at,updated_at)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''',
                     (rid, sid, user, company, key, fingerprint, 'running', message.strip(), None, dumps(policy), stamp(), stamp()))
+                conn.execute('INSERT OR REPLACE INTO run_metrics(run_id,metrics,started_at) VALUES (?,?,?)', (rid,dumps({}),stamp()))
             thread = threading.Thread(target=self.worker, args=(rid, scope, policy, message.strip(), mutex), daemon=True)
             thread.start()
             return rid, False
@@ -84,6 +87,8 @@ class Runs:
                 if event['type'] == 'done':
                     conn.execute('UPDATE durable_runs SET status=?,result=?,updated_at=? WHERE run_id=?',
                         ('completed' if event.get('success') else 'failed', dumps(event), stamp(), rid))
+                    conn.execute('INSERT OR REPLACE INTO run_metrics(run_id,metrics,started_at,completed_at) VALUES (?,?,COALESCE((SELECT started_at FROM run_metrics WHERE run_id=?),?),?)',
+                        (rid,dumps(event.get('metrics') or {}),rid,stamp(),stamp()))
         async def execute():
             cfg = copy.deepcopy(self.cfg)
             cfg.model.model_name = policy['agent'].get('model') or cfg.model.model_name

@@ -28,6 +28,27 @@ def initialize(conn):
       company_id TEXT NOT NULL, request_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
       status TEXT NOT NULL, input TEXT NOT NULL, result TEXT, agent_snapshot TEXT NOT NULL,
       created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(user_id,request_key));
+    CREATE TABLE IF NOT EXISTS review_cases (
+      case_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, company_id TEXT NOT NULL,
+      kind TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, reason TEXT NOT NULL,
+      source TEXT NOT NULL, payload TEXT NOT NULL, suggested_action TEXT,
+      created_at TEXT NOT NULL, updated_at TEXT NOT NULL, resolved_by TEXT, resolution TEXT);
+    CREATE TABLE IF NOT EXISTS invoice_correction_cases (
+      case_id TEXT PRIMARY KEY, user_id TEXT NOT NULL, company_id TEXT NOT NULL,
+      original_invoice_id TEXT NOT NULL, correction_invoice_id TEXT, status TEXT NOT NULL,
+      reason TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL, resolved_by TEXT, resolution TEXT);
+    CREATE TABLE IF NOT EXISTS invoice_correction_events (
+      id INTEGER PRIMARY KEY, case_id TEXT NOT NULL, action TEXT NOT NULL,
+      actor_id TEXT NOT NULL, before_state TEXT, after_state TEXT, details TEXT NOT NULL,
+      created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ocr_runs (
+      ocr_id TEXT PRIMARY KEY, document_id TEXT NOT NULL, version INTEGER NOT NULL,
+      provider TEXT NOT NULL, status TEXT NOT NULL, confidence REAL, pages INTEGER NOT NULL,
+      conflicts TEXT NOT NULL, created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS run_metrics (
+      run_id TEXT PRIMARY KEY, metrics TEXT NOT NULL DEFAULT '{}', started_at TEXT,
+      completed_at TEXT);
     CREATE TABLE IF NOT EXISTS run_events (
       run_id TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL,
       PRIMARY KEY(run_id,seq));
@@ -50,4 +71,7 @@ def initialize(conn):
       WHERE status='waiting_confirmation';
     CREATE INDEX IF NOT EXISTS idx_docs_scope ON documents(company_id,enabled);
     CREATE INDEX IF NOT EXISTS idx_runs_scope ON durable_runs(user_id,company_id,updated_at);
+    CREATE INDEX IF NOT EXISTS idx_review_scope ON review_cases(user_id,company_id,updated_at);
+    CREATE INDEX IF NOT EXISTS idx_correction_scope ON invoice_correction_cases(user_id,company_id,updated_at);
     ''')
+    conn.commit()

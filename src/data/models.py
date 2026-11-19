@@ -219,6 +219,10 @@ class RunRecord:
     created_at: datetime = field(default_factory=datetime.now)
     events: List[dict] = field(default_factory=list)
     model_inputs: List[dict] = field(default_factory=list)
+    # Persisted operational evidence: phase timings, provider usage/retries and
+    # tool execution durations.  It is deliberately a JSON-shaped dict so the
+    # local SQLite store can evolve without losing older run records.
+    metrics: dict = field(default_factory=dict)
 
     def to_dict(self) -> dict:
         return {
@@ -233,4 +237,5 @@ class RunRecord:
             "创建时间": self.created_at.isoformat(),
             "消息详情": self.messages,
             "工具调用详情": [tc.to_dict() for tc in self.tool_calls],
+            "运行指标": self.metrics,
         }

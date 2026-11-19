@@ -23,6 +23,10 @@ class LLMClient:
         # already applied environment/.env values, while the settings panel
         # may update this object without restarting the process.
         self.api_base = self.model.api_base
+        self.metrics = {
+            'requests': [], 'requestCount': 0, 'retryCount': 0,
+            'promptTokens': 0, 'completionTokens': 0, 'totalTokens': 0,
+        }
 
     def _headers(self) -> dict:
         return {"Authorization": f"Bearer {self.api_key}"}
@@ -58,15 +62,18 @@ class LLMClient:
             headers=self._headers(),
             timeout=self.model.timeout,
         ) as client:
+            started = time.perf_counter()
             for attempt in range(3):
                 try:
                     resp = await client.post("/chat/completions", json=payload)
                 except (httpx.TimeoutException,httpx.ConnectError):
+                    self.metrics['retryCount'] += 1
                     if attempt==2:
                         raise
                     await asyncio.sleep(2*(attempt+1))
                     continue
                 if resp.status_code in {429,502,503,504} and attempt<2:
+                    self.metrics['retryCount'] += 1
                     try:
                         delay=min(15,max(2,float(resp.headers.get('Retry-After',3*(attempt+1)))))
                     except ValueError:
@@ -74,7 +81,19 @@ class LLMClient:
                     await asyncio.sleep(delay)
                     continue
                 resp.raise_for_status()
-                return resp.json()
+                data = resp.json()
+                usage = data.get('usage') or {}
+                prompt = int(usage.get('prompt_tokens') or 0)
+                completion = int(usage.get('completion_tokens') or 0)
+                total = int(usage.get('total_tokens') or prompt + completion)
+                self.metrics['requestCount'] += 1
+                self.metrics['promptTokens'] += prompt
+                self.metrics['completionTokens'] += completion
+                self.metrics['totalTokens'] += total
+                self.metrics['requests'].append({'phase':'plan','latencyMs':round((time.perf_counter()-started)*1000,1),
+                    'attempt':attempt+1,'promptTokens':prompt,'completionTokens':completion,'totalTokens':total,
+                    'status':resp.status_code})
+                return data
 
     async def chat(
         self,
@@ -128,6 +147,7 @@ class LLMClient:
                 yield event
             if not retry:
                 return
+            self.metrics['retryCount'] += 1
             await asyncio.sleep(3*(attempt+1))
 
     async def _stream_once(self, system_prompt, conversation_history, tools=None):
@@ -148,6 +168,8 @@ class LLMClient:
         else:
             payload['tool_choice'] = 'none'
         content, calls, finish_reason = [], {}, None
+        usage = {}
+        started = time.perf_counter()
         try:
             async with httpx.AsyncClient(base_url=self.api_base, headers=self._headers(),
                                          timeout=self.model.timeout) as client:
@@ -163,6 +185,8 @@ class LLMClient:
                             if data.strip() == '[DONE]':
                                 break
                             packet = json.loads(data)
+                            if packet.get('usage'):
+                                usage = packet['usage']
                             if packet.get('error'):
                                 raise ValueError('模型流返回错误。')
                             choices = packet.get('choices') or []
@@ -187,9 +211,20 @@ class LLMClient:
                             finish_reason = choice.get('finish_reason') or finish_reason
             if finish_reason is None:
                 raise ValueError('模型流意外中断，请重试。')
+            prompt = int(usage.get('prompt_tokens') or 0)
+            completion = int(usage.get('completion_tokens') or 0)
+            total = int(usage.get('total_tokens') or prompt + completion)
+            self.metrics['requestCount'] += 1
+            self.metrics['promptTokens'] += prompt
+            self.metrics['completionTokens'] += completion
+            self.metrics['totalTokens'] += total
+            self.metrics['requests'].append({'phase':'answer','latencyMs':round((time.perf_counter()-started)*1000,1),
+                'attempt':1,'promptTokens':prompt,'completionTokens':completion,'totalTokens':total,
+                'status':200})
             yield {'type': 'response', 'response': {'content': ''.join(content),
                 'tool_calls': [calls[index] for index in sorted(calls)] or None,
-                'finish_reason': finish_reason}}
+                'finish_reason': finish_reason, 'usage': usage or None,
+                'metrics': self.metrics.copy()}}
         except httpx.HTTPStatusError as exc:
             status=exc.response.status_code
             message='模型服务暂时繁忙，请稍后重试。' if status in {429,502,503,504} else f'模型接口返回 HTTP {status}，请检查连接设置。'

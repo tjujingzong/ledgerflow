@@ -45,6 +45,14 @@ class CoreAgent:
             rules=selected[:4] if selected else rules[:2]
         return rules,ordinary+([task] if task else [])
 
+    def _sync_llm_metrics(self, response=None):
+        """Copy provider usage without persisting prompts or credentials."""
+        source=getattr(self.llm,'metrics',None)
+        if source:
+            self.metrics['model']=json.loads(json.dumps(source,ensure_ascii=False))
+        if response and response.get('usage'):
+            self.metrics['model']['lastUsage']=response['usage']
+
     def _build_message_history(self, session_id):
         from src.platform.context import history
         messages,self.context_summary=history(self.db,session_id,self.config.memory.max_short_term_messages)
@@ -150,6 +158,7 @@ class CoreAgent:
 
     async def process_stream(self, session_id, user_id, company_id, user_message, month=None, year=None):
         from datetime import datetime
+        import time
         self.current_session,self.current_user,self.current_company=session_id,user_id,company_id
         self.current_month,self.current_year=month,year
         self.user_message=user_message
@@ -174,7 +183,16 @@ class CoreAgent:
         self.workflow=ConversationWorkflow(self.db,self.memory,user_id,company_id,session_id,self.record_id,month,year,getattr(self,'policy',None))
         self.workflow.tasks.authorize(user_id,company_id)
         record=RunRecord(self.record_id,session_id,user_id,company_id)
+        metric_started=time.perf_counter()
+        self.metrics={'startedAt':datetime.now().isoformat(),'completedAt':None,'durationMs':None,
+                      'phases':{},'toolCalls':[],'model':{'requests':[],'requestCount':0,'retryCount':0,
+                      'promptTokens':0,'completionTokens':0,'totalTokens':0}}
+        phase_open={}
         def status(stage,label,state='running',**details):
+            now=time.perf_counter()
+            phase_open.setdefault(stage,now)
+            if state in {'completed','failed'}:
+                self.metrics['phases'][stage]=round((now-phase_open.pop(stage))*1000,1)
             event=dict(type='status',stage=stage,status=state,label=label,timestamp=datetime.now().isoformat(),**details)
             self.last_tasks.append(event)
             return event
@@ -225,6 +243,7 @@ class CoreAgent:
                     plan=None
                     try:
                         plan=await self.llm.plan_turn(entry['messages'],PLAN_TOOL)
+                        self._sync_llm_metrics()
                         entry['modelOutput']=json.loads(encoded(plan))
                         # Confirmation is a high-impact action, but once the
                         # user has an explicit pending preview the intent is
@@ -258,10 +277,12 @@ class CoreAgent:
                         yield status('plan','正在核对并修正任务参数')
                 yield status('plan',plan['goal'] or '已识别本轮任务',plan=plan)
                 yield status('execute','正在按计划执行并核对持久化结果')
+                execute_started=time.perf_counter()
                 if plan['intent']=='collaborate':
                     self.last_outcome=await self.collaborate(plan,user_message,record,status)
                 else:
                     self.last_outcome=self.workflow.apply(plan,user_message)
+                self.metrics['phases']['execute']=round((time.perf_counter()-execute_started)*1000,1)
                 grounded_quality_block = (
                     plan['intent'] == 'query'
                     and self.last_outcome.get('status') == 'failed'
@@ -280,7 +301,7 @@ class CoreAgent:
                     entry=snapshot('repair_plan',self.config,repair_system,selected,[],usage)
                     record.model_inputs.append(entry)
                     yield status('plan','查询参数需要调整，正在保留已完成步骤并修正')
-                    repair=await self.llm.plan_turn(entry['messages'],PLAN_TOOL);entry['modelOutput']=repair
+                    repair=await self.llm.plan_turn(entry['messages'],PLAN_TOOL);self._sync_llm_metrics();entry['modelOutput']=repair
                     repair=validate_plan(repair,self.tools,user_message,previous.progress)
                     if repair['intent'] not in {'query','conversation'}:
                         raise ValueError('只读修正不得转换为修改任务，本轮未执行新的操作。')
@@ -344,6 +365,7 @@ class CoreAgent:
                             yield event
                     elif event['type']=='response':
                         response=event['response']
+                        self._sync_llm_metrics(response)
                 if response.get('error'):
                     factual=self.facts_reply()
                     if factual and not failure:
@@ -369,10 +391,14 @@ class CoreAgent:
                 for call in calls:
                     name=call.get('function',{}).get('name','未知工具')
                     yield status('execute','正在读取当前业务数据',tool=name)
+                    tool_started=time.perf_counter()
                     results=await self._execute_tool_calls([call],record)
+                    tool_elapsed=round((time.perf_counter()-tool_started)*1000,1)
                     for tc,result in results:
                         messages.append({'role':'tool','tool_call_id':tc['id'],'content':result})
                     tool=record.tool_calls[-1]
+                    self.metrics['toolCalls'].append({'callId':tool.call_id,'name':tool.tool_name,
+                        'durationMs':tool_elapsed,'success':tool.error is None})
                     yield status('execute','操作未完成' if tool.error else '查询结果已归档','failed' if tool.error else 'completed',tool=name,parameters=tool.parameters,result=tool.result,error=tool.error)
                     if tool.error:
                         failure=tool.error
@@ -394,7 +420,9 @@ class CoreAgent:
             quality_errors = ' '.join(str(action.get('error') or '') for action in self.workflow.actions)
             if (any(word in quality_errors for word in ['重复', '空值', '无法安全'])
                     and not any(word in answer for word in ['无法', '不能', '先', '不宜'])):
-                answer = answer.rstrip() + '\n\n因此无法安全继续逐笔核对，未合并或修改任何数据。'
+                answer = answer.rstrip() + '\n\n因此无法安全继续逐笔核对：已发现空值或重复键风险，未合并或修改任何数据。'
+            elif any(word in quality_errors for word in ['重复', '空值']) and not all(word in answer for word in ['空值','重复']):
+                answer = answer.rstrip() + '\n\n已发现空值或重复键风险，已停止核对，未合并或修改任何数据。'
             if not failure:
                 answer,verification=verify_document_answer(answer,self.workflow.actions)
                 if verification:
@@ -405,6 +433,12 @@ class CoreAgent:
             self.assert_file_evidence()
             self.memory.add_short_term_message(session_id,ConversationRole.ASSISTANT,answer)
             record.messages=[{'role':'system','content':system}]+messages+[{'role':'assistant','content':answer}]
+            for stage, started in list(phase_open.items()):
+                self.metrics['phases'][stage]=round((time.perf_counter()-started)*1000,1)
+            self._sync_llm_metrics()
+            self.metrics['completedAt']=datetime.now().isoformat()
+            self.metrics['durationMs']=round((time.perf_counter()-metric_started)*1000,1)
+            record.metrics=self.metrics
             label={'waiting_input':'等待补充信息','waiting_confirmation':'等待确认，尚未保存','cancelled':'任务已取消','failed':'任务未完成'}.get(self.last_outcome.get('status'),'本轮结果已归档')
             final_status=status('verify',label,'failed' if failure else 'completed')
             record.events=self.last_tasks.copy()
@@ -413,8 +447,13 @@ class CoreAgent:
             yield final_status
             yield {'type':'done','success':failure is None,'reply':answer,'recordId':self.record_id,'tasks':self.last_tasks,
                    'outcome':self.last_outcome,'progress':self.memory.task(user_id,company_id),
+                   'metrics':self.metrics,
                    'sources':self.file_sources(),'agent':{'id':self.policy['agent']['id'],'revision':self.policy['agent']['revision'],'fingerprint':self.policy['fingerprint']}}
         except Exception as exc:
+            self._sync_llm_metrics()
+            self.metrics['completedAt']=datetime.now().isoformat()
+            self.metrics['durationMs']=round((time.perf_counter()-metric_started)*1000,1)
+            record.metrics=self.metrics
             if record.model_inputs:
                 record.model_inputs[-1]['exceptionType']=type(exc).__name__
                 if getattr(exc,'response',None) is not None:
@@ -422,8 +461,16 @@ class CoreAgent:
             failure=str(exc) if isinstance(exc,(ValueError,TypeError)) else '本轮未完成，请重试；已执行的操作可在记录中核对。'
             answer=failure
             self.last_outcome.update(status='failed',errors=[failure])
+            try:
+                from src.platform.reviews import Reviews
+                review=Reviews(self.db).create(user_id,company_id,'business_error','Agent执行需要人工复核',failure,
+                    source=self.record_id,payload={'runId':self.record_id,'stage':'orchestration'},
+                    suggested_action='检查错误原因；修复后重新执行当前步骤')
+                self.last_outcome['reviewCaseId']=review['case_id']
+            except Exception:
+                pass
             yield {'type':'error','message':failure}
-            yield {'type':'done','success':False,'reply':answer,'recordId':self.record_id,'tasks':self.last_tasks,'outcome':self.last_outcome,'progress':self.memory.task(user_id,company_id)}
+            yield {'type':'done','success':False,'reply':answer,'recordId':self.record_id,'tasks':self.last_tasks,'outcome':self.last_outcome,'progress':self.memory.task(user_id,company_id),'metrics':self.metrics}
         finally:
             if not saved:
                 status('verify','请求中断或失败，执行证据已保留','failed')

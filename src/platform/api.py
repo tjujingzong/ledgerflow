@@ -7,6 +7,8 @@ from src.platform.registry import Registry
 from src.platform.documents import Documents
 from src.platform.runs import Runs
 from src.platform.batches import Batches
+from src.platform.reviews import Reviews
+from src.platform.corrections import Corrections
 
 
 def register(app, cfg, context, identity, session, acquire, llm_factory):
@@ -28,6 +30,48 @@ def register(app, cfg, context, identity, session, acquire, llm_factory):
         registry = Registry(g.db)
         return jsonify(agents=registry.list(company, 'agent'), capabilities=registry.list(company, 'capability'),
                        effectiveScope='新配置在下一轮生效；启停和权限在每次执行前重新校验；已有预览仍需确认。')
+
+    @app.get('/api/reviews')
+    def review_list():
+        user, company, *_ = context()
+        return jsonify(reviews=Reviews(g.db).list(user, company, request.args.get('status')))
+
+    @app.post('/api/reviews')
+    def review_create():
+        user, company, *_ = context(write=True)
+        body=request.get_json() or {}
+        value=Reviews(g.db).create(user,company,body.get('kind','manual'),body.get('title','人工复核'),body.get('reason',''),body.get('source','user'),body.get('payload'),body.get('suggested_action',''))
+        return jsonify(success=True,review=value),201
+
+    @app.post('/api/reviews/<case_id>/<action>')
+    def review_action(case_id, action):
+        user, company, *_ = context(write=True)
+        body=request.get_json() or {}
+        return jsonify(success=True,review=Reviews(g.db).action(user,company,case_id,action,body.get('resolution','')))
+
+    @app.post('/api/reviews/cross-validate')
+    def review_cross_validate():
+        user, company, *_ = context(write=True)
+        body=request.get_json() or {}
+        return jsonify(success=True,validation=Reviews(g.db).cross_validate(user,company,body.get('claims',[]),body.get('source','cross_validate')))
+
+    @app.get('/api/corrections')
+    def correction_list():
+        user, company, *_ = context()
+        return jsonify(corrections=Corrections(g.db).list(user, company))
+
+    @app.post('/api/corrections')
+    def correction_create():
+        user, company, month, year, _ = context(write=True)
+        body=request.get_json() or {}
+        value=Corrections(g.db).create(user,company,body.get('invoice_id'),body.get('reason',''),body.get('month',month),body.get('year',year))
+        return jsonify(success=True,correction=value),201
+
+    @app.post('/api/corrections/<case_id>/<action>')
+    def correction_action(case_id, action):
+        user, company, *_ = context(write=True)
+        body=request.get_json() or {}
+        return jsonify(success=True,correction=Corrections(g.db).action(user,company,case_id,action,body.get('resolution','')))
 
     @app.post('/api/batches/preview')
     def batch_preview():
@@ -101,6 +145,11 @@ def register(app, cfg, context, identity, session, acquire, llm_factory):
             request.form.get('visibility','private'), request.form.get('document_id') or None, expected)
         return jsonify(success=True, document=result), 201
 
+    @app.post('/api/documents/<identifier>/ocr')
+    def document_ocr(identifier):
+        user, company, *_ = context(write=True)
+        return jsonify(success=True, ocr=Documents(g.db).run_ocr(user,company,identifier,request.get_json(silent=True) or {}))
+
     @app.get('/api/documents/<identifier>')
     def document_read(identifier):
         user, company, *_ = context()
@@ -169,6 +218,10 @@ def register(app, cfg, context, identity, session, acquire, llm_factory):
         row = runs.get(g.db,rid,identity())
         row['result'] = json.loads(row['result']) if row['result'] else None
         row['agent_snapshot'] = json.loads(row['agent_snapshot'])
+        metrics=g.db.conn.execute('SELECT metrics,started_at,completed_at FROM run_metrics WHERE run_id=?',(rid,)).fetchone()
+        row['metrics'] = json.loads(metrics['metrics'] or '{}') if metrics else {}
+        if metrics:
+            row['started_at'],row['completed_at']=metrics['started_at'],metrics['completed_at']
         return jsonify(run=row, events=runs.events(g.db,rid))
 
     @app.get('/api/runs/<rid>/events')
